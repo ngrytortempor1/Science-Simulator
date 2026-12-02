@@ -27,3 +27,5 @@ sysinfo.txt
 *.apk
 *.aab
 *.unity3d
+
+.utmp/
