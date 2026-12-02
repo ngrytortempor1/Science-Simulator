@@ -43,7 +43,8 @@ using UnityEngine.XR.Management;
 using UnityEngine.XR.OpenXR;
 using UnityEngine.XR.OpenXR.Features;
 using UnityEngine.XR.OpenXR.Features.Interactions;
-using UnityEngine.XR.OpenXR.Features.MetaQuestSupport;
+// 注: UnityEngine.XR.OpenXR.Features.MetaQuestSupport は openxr 1.16 で廃止されたため using しない。
+//     MetaQuestFeature は型名からリフレクションで解決する（FindOpenXRFeatureType 参照）。
 
 namespace PlanetSurvival.EditorTools
 {
@@ -311,6 +312,11 @@ namespace PlanetSurvival.EditorTools
         // 4. OpenXR Feature（Android）
         // =====================================================================
 
+        // Meta Quest Feature は openxr 1.16 で Unity 側（OpenXR パッケージ）から廃止され、
+        // Meta XR SDK 側へ移行した。型の有無でコンパイルが壊れないよう、型名から実行時に解決する。
+        const string k_MetaQuestFeatureTypeName = "MetaQuestFeature";
+        const string k_MetaQuestFeatureNamespace = "UnityEngine.XR.OpenXR.Features.MetaQuestSupport";
+
         static void ConfigureOpenXRFeaturesForAndroid(List<string> applied)
         {
             OpenXRSettings settings = GetOrCreateOpenXRSettingsForAndroid();
@@ -319,23 +325,47 @@ namespace PlanetSurvival.EditorTools
             applied.Add("OpenXRSettings(Android).renderMode = SinglePassInstanced");
 
             // Meta Quest 3S サポート（targetDevices に Quest 3 / Quest 3S を含める）
-            MetaQuestFeature metaQuestFeature = EnableOpenXRFeature<MetaQuestFeature>(settings, applied);
+            // openxr 1.16 では Unity 側の MetaQuestFeature が廃止され Meta XR SDK 側へ移行している。
+            // Quest は標準 OpenXR ランタイムを持つため、取得できなくても警告に留めてビルドを継続する。
+            Type metaQuestFeatureType = FindOpenXRFeatureType(k_MetaQuestFeatureTypeName, k_MetaQuestFeatureNamespace);
+            OpenXRFeature metaQuestFeature = EnableOpenXRFeature(settings, metaQuestFeatureType, applied);
             if (metaQuestFeature == null)
             {
-                throw new BuildFailedException(
-                    "MetaQuestFeature が見つかりません。com.unity.xr.openxr のバージョンを確認してください" +
-                    "（Meta Quest 3S サポートに必須）。");
+                Debug.LogWarning(k_LogPrefix +
+                    "MetaQuestFeature が見つかりません（openxr 1.16 では Unity 側の Meta Quest Feature は廃止され、" +
+                    "Meta XR SDK 側へ移行しています）。標準 OpenXR ランタイム + Oculus Touch コントローラ" +
+                    "プロファイルの構成でビルドを継続します。");
+                applied.Add("MetaQuestFeature = 未適用（openxr 1.16 では廃止、標準 OpenXR で継続）");
             }
-            EnableQuest3FamilyTargetDevices(metaQuestFeature, applied);
+            else
+            {
+                EnableQuest3FamilyTargetDevices(metaQuestFeature, metaQuestFeatureType, applied);
+            }
 
-            // Oculus Touch コントローラプロファイル
-            OpenXRFeature touchProfile = EnableOpenXRFeature<OculusTouchControllerProfile>(settings, applied);
-            if (touchProfile == null)
+            // コントローラプロファイル（Quest 3S 実機の入力に必須）
+            // 型は com.unity.xr.openxr 1.16.1 に実在することを確認済みのため、型名検索ではなく
+            // OpenXR 標準 API（OpenXRSettings.GetFeature<TFeature>()）で取得して enabled = true にする。
+            // 取得できなかった場合は警告ログ＋「未適用」記録に留め、ビルドは継続する。
+            bool anyControllerProfileEnabled = false;
+
+            // 1) MetaQuestTouchPlusControllerProfile（Quest 3 / 3S の Touch Plus。最優先）
+            anyControllerProfileEnabled |=
+                EnableControllerProfile<MetaQuestTouchPlusControllerProfile>(settings, applied);
+
+            // 2) MetaQuestTouchProControllerProfile（Touch Pro）
+            anyControllerProfileEnabled |=
+                EnableControllerProfile<MetaQuestTouchProControllerProfile>(settings, applied);
+
+            // 3) OculusTouchControllerProfile（Oculus Touch / Quest 2 互換）
+            anyControllerProfileEnabled |=
+                EnableControllerProfile<OculusTouchControllerProfile>(settings, applied);
+
+            if (!anyControllerProfileEnabled)
             {
                 Debug.LogWarning(k_LogPrefix +
-                    "OculusTouchControllerProfile が見つかりませんでした（Feature 未適用）。" +
-                    "OpenXR パッケージのバージョン差異の可能性があります。");
-                applied.Add("OculusTouchControllerProfile = 未適用（型未検出）");
+                    "コントローラプロファイルが 1 つも有効化されていません。実機でコントローラ入力が" +
+                    "効かない恐れがあります。OpenXRSettings(Android) の features にプロファイルが" +
+                    "登録されているかを確認してください。");
             }
 
             EditorUtility.SetDirty(settings);
@@ -369,10 +399,49 @@ namespace PlanetSurvival.EditorTools
                 "設定アセットを生成してから再実行してください。");
         }
 
-        static TFeature EnableOpenXRFeature<TFeature>(OpenXRSettings settings, List<string> applied)
+        /// <summary>
+        /// コントローラプロファイル（OpenXRInteractionFeature）を OpenXR 標準 API で取得し、有効化する。
+        /// 取得できた場合は enabled = true にして applied へ記録し true を返す。
+        /// 取得できない場合は警告ログ＋「未適用」記録のみ行い false を返す（呼び出し側はビルドを継続する）。
+        /// </summary>
+        static bool EnableControllerProfile<TFeature>(OpenXRSettings settings, List<string> applied)
             where TFeature : OpenXRFeature
         {
-            TFeature feature = settings.GetFeature<TFeature>();
+            string typeName = typeof(TFeature).Name;
+
+            TFeature feature = settings != null ? settings.GetFeature<TFeature>() : null;
+            if (feature == null)
+            {
+                Debug.LogWarning(k_LogPrefix + typeName +
+                    " を OpenXRSettings(Android) から取得できませんでした（未適用）。" +
+                    "このプロファイルが無効のままだと対応コントローラの入力が効かない可能性があります。" +
+                    "OpenXRSettings の features にプロファイルが登録されているか確認してください。");
+                applied.Add(typeName + " = 未適用（settings.GetFeature<" + typeName + ">() で取得できず）");
+                return false;
+            }
+
+            bool alreadyEnabled = feature.enabled;
+            feature.enabled = true;
+            EditorUtility.SetDirty(feature);
+
+            string displayName = string.IsNullOrEmpty(feature.name) ? typeName : feature.name;
+            applied.Add(typeName + "(\"" + displayName + "\") = enabled" +
+                        (alreadyEnabled ? "（既に有効）" : string.Empty));
+            return true;
+        }
+
+        /// <summary>
+        /// 実行時に解決した型の OpenXRFeature を有効化する（ジェネリック版と同じ扱い）。
+        /// 型が解決できない、または設定アセットに Feature が存在しない場合は null を返す。
+        /// </summary>
+        static OpenXRFeature EnableOpenXRFeature(OpenXRSettings settings, Type featureType, List<string> applied)
+        {
+            if (settings == null || featureType == null)
+            {
+                return null;
+            }
+
+            OpenXRFeature feature = GetFeatureByType(settings, featureType);
             if (feature == null)
             {
                 return null;
@@ -382,10 +451,82 @@ namespace PlanetSurvival.EditorTools
             feature.enabled = true;
             EditorUtility.SetDirty(feature);
 
-            string displayName = string.IsNullOrEmpty(feature.name) ? typeof(TFeature).Name : feature.name;
-            applied.Add(typeof(TFeature).Name + "(\"" + displayName + "\") = enabled" +
+            string displayName = string.IsNullOrEmpty(feature.name) ? featureType.Name : feature.name;
+            applied.Add(featureType.Name + "(\"" + displayName + "\") = enabled" +
                         (alreadyEnabled ? "（既に有効）" : string.Empty));
             return feature;
+        }
+
+        /// <summary>
+        /// OpenXRSettings.GetFeature&lt;TFeature&gt;() を実行時の型で呼び出す。
+        /// </summary>
+        static OpenXRFeature GetFeatureByType(OpenXRSettings settings, Type featureType)
+        {
+            MethodInfo[] methods = typeof(OpenXRSettings).GetMethods(
+                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            for (int i = 0; i < methods.Length; i++)
+            {
+                MethodInfo method = methods[i];
+                if (method.Name != "GetFeature" || !method.IsGenericMethodDefinition ||
+                    method.GetParameters().Length != 0)
+                {
+                    continue;
+                }
+
+                return method.MakeGenericMethod(featureType).Invoke(settings, null) as OpenXRFeature;
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// OpenXRFeature 派生型を型名からリフレクションで解決する（見つからなければ null）。
+        /// 名前空間を含むフルネーム一致を優先し、次に単純名で全アセンブリを走査する。
+        /// </summary>
+        static Type FindOpenXRFeatureType(string typeName, string namespaceName)
+        {
+            if (string.IsNullOrEmpty(typeName))
+            {
+                return null;
+            }
+
+            Assembly[] assemblies = AppDomain.CurrentDomain.GetAssemblies();
+            string fullName = string.IsNullOrEmpty(namespaceName) ? typeName : namespaceName + "." + typeName;
+
+            // 1. フルネーム一致（従来の名前空間に型がある場合）
+            for (int i = 0; i < assemblies.Length; i++)
+            {
+                Type exact = assemblies[i].GetType(fullName, false);
+                if (exact != null && typeof(OpenXRFeature).IsAssignableFrom(exact))
+                {
+                    return exact;
+                }
+            }
+
+            // 2. 単純名一致（名前空間が変更されている場合のフォールバック）
+            for (int i = 0; i < assemblies.Length; i++)
+            {
+                Type[] types;
+                try
+                {
+                    types = assemblies[i].GetTypes();
+                }
+                catch (Exception)
+                {
+                    // 型列挙できないアセンブリ（動的アセンブリ等）は走査をスキップする
+                    continue;
+                }
+
+                for (int j = 0; j < types.Length; j++)
+                {
+                    if (types[j].Name == typeName && typeof(OpenXRFeature).IsAssignableFrom(types[j]))
+                    {
+                        return types[j];
+                    }
+                }
+            }
+
+            return null;
         }
 
         /// <summary>
@@ -394,11 +535,11 @@ namespace PlanetSurvival.EditorTools
         /// フィールド構成が変わる可能性があるため、リフレクションで安全に扱い、
         /// 検出できなかった場合は「未適用」であることをログに明示する（黙って成功扱いにしない）。
         /// </summary>
-        static void EnableQuest3FamilyTargetDevices(MetaQuestFeature feature, List<string> applied)
+        static void EnableQuest3FamilyTargetDevices(OpenXRFeature feature, Type featureType, List<string> applied)
         {
             const BindingFlags kFlags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
 
-            FieldInfo listField = typeof(MetaQuestFeature).GetField("targetDevices", kFlags);
+            FieldInfo listField = featureType.GetField("targetDevices", kFlags);
             if (listField == null)
             {
                 Debug.LogWarning(k_LogPrefix +

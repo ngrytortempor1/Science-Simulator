@@ -6,8 +6,13 @@ EditorBuildSettings:
   serializedVersion: 2
   m_Scenes:
   - enabled: 1
+    path: Assets/Scenes/PlanetSurvivalMain.unity
+    guid: 3ebcbaee15ac7ee498450bb0e456328c
+  - enabled: 1
     path: Assets/Scenes/SampleScene.unity
     guid: 99c9720ab356a0642a771bea13969a05
   m_configObjects:
     com.unity.input.settings.actions: {fileID: -944628639613478452, guid: 052faaac586de48259a63d0c4782560b, type: 3}
+    com.unity.xr.management.loader_settings: {fileID: 11400000, guid: 35e591f1ab04f01479a9e082bea42b0b, type: 2}
+    com.unity.xr.openxr.settings4: {fileID: 11400000, guid: 109d694416dcab847bac3820e7a1fcf9, type: 2}
   m_UseUCBPForAssetBundles: 0

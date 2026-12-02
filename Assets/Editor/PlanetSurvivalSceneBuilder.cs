@@ -26,6 +26,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Reflection;
 using PlanetSurvival.Core.Data;
 using PlanetSurvival.Core.Interaction;
 using PlanetSurvival.Core.Locomotion;
@@ -64,6 +65,33 @@ namespace PlanetSurvival.EditorTools
         const string k_ScriptableObjectFolder = "Assets/ScriptableObjects";
         const string k_MaterialFolder = "Assets/Art/Materials";
         const string k_ModelFolder = "Assets/Art/Models";
+        const string k_FontFolder = "Assets/Art/Fonts";
+
+        // TMP デフォルトフォント保証（TMP Essential Resources 未導入対策）
+        const string k_TmpEssentialPackageFileName = "TMP Essential Resources.unitypackage";
+        const string k_UguiPackageCachePrefix = "com.unity.ugui@";
+        const string k_UguiEmbeddedPackageFolder = "Packages/com.unity.ugui";
+        const string k_LiberationSansSdfPath =
+            "Assets/TextMesh Pro/Resources/Fonts & Materials/LiberationSans SDF.asset";
+
+        // プロジェクト内フォント（M PLUS 1p / OFL）。これが最優先のフォント供給元。
+        const string k_ProjectFontRegularPath = k_FontFolder + "/MPLUS1p-Regular.ttf";
+        const string k_ProjectFontBoldPath = k_FontFolder + "/MPLUS1p-Bold.ttf";
+        const string k_ProjectFontRegularName = "MPLUS1p-Regular";
+        const string k_ProjectFontBoldName = "MPLUS1p-Bold";
+
+        // FontAssetSetup（Assets/Editor/FontAssetSetup.cs）が事前生成しておく保存済みフォントアセット。
+        // これが存在すれば生成を試みずに読み込んで使う（最優先の供給元）。
+        const string k_ProjectFontAssetRegularPath = k_FontFolder + "/" + k_ProjectFontRegularName + " SDF.asset";
+        const string k_ProjectFontAssetBoldPath = k_FontFolder + "/" + k_ProjectFontBoldName + " SDF.asset";
+        const int k_FontSamplingPointSize = 90;
+        const int k_FontAtlasPadding = 9;
+        const int k_FontAtlasSize = 1024;
+        const string k_DynamicPopulationModeName = "Dynamic";
+        const string k_SdfRenderModeName = "SDFAA";
+
+        // 日本語グリフを持つ OS フォント（優先順。Yu Gothic UI → Yu Gothic → Meiryo）
+        static readonly string[] k_OsFontCandidates = { "Yu Gothic UI", "Yu Gothic", "Meiryo" };
 
         // マテリアルスロット名（ASSET_SPEC.md 第 2 節。綴り変更禁止）
         const string MatLiquidWater = "Mat_Liquid_Water";
@@ -155,6 +183,10 @@ namespace PlanetSurvival.EditorTools
         static readonly Vector2 ConsoleCanvasSize = new Vector2(1120f, 680f);
 
         static SceneMaterials s_Materials;
+        static TMP_FontAsset s_UiFontAsset;
+
+        // 太字用フォントアセット（タイトル等）。生成できない場合は null で、通常ウェイト＋Bold スタイルで代用する。
+        static TMP_FontAsset s_UiFontAssetBold;
 
         // =====================================================================
         // エントリポイント
@@ -206,6 +238,12 @@ namespace PlanetSurvival.EditorTools
             EnsureFolder(k_MaterialFolder);
             EnsureFolder(k_ScriptableObjectFolder);
             EnsureFolder(k_ModelFolder);
+            EnsureFolder(k_FontFolder);
+
+            // テキスト生成に先立ち、全 TextMeshProUGUI へ割り当てるフォントを保証する
+            // （TMP_Settings.defaultFontAsset が null のまま TMP のテキストを生成すると
+            //   TMP 内部で NullReferenceException になりシーン生成全体が中断する）
+            s_UiFontAsset = EnsureUiFontAsset();
 
             s_Materials = CreateMaterials();
             MissionRegistry registry = CreateMissionAssets();
@@ -233,6 +271,9 @@ namespace PlanetSurvival.EditorTools
             EditorSceneManager.SaveScene(scene, k_ScenePath);
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
+
+            string savedScenePath = string.IsNullOrEmpty(scene.path) ? k_ScenePath : scene.path;
+            Debug.Log("[SceneBuilder] シーンを保存しました: " + savedScenePath);
 
             Debug.Log("[SceneBuilder] 構築完了: PlanetGround / BasePlatform / XROrigin / MissionConsole / " +
                       "LabWorkbench / FiltrationUnit / DistillationUnit / WaterSourceTank / 岩 x" + k_RockCount +
@@ -560,6 +601,7 @@ namespace PlanetSurvival.EditorTools
             context.FiltrationTransform = unitObject.transform;
 
             GameObject filterTube = LoadModelOrFallback("filter_tube", SizeFilterTube, unitObject.transform);
+            filterTube.name = "FilterTube";
             context.FilterTube = filterTube.transform;
 
             // 3 層ソケット（ARCHITECTURE.md 7.2 のローカル座標 / 順序: 布 → 砂 → 小石）
@@ -923,6 +965,11 @@ namespace PlanetSurvival.EditorTools
                                      Quaternion.Euler(0f, k_WaterTankYaw, 0f) * new Vector3(0f, 0f, 1.5f);
             anchorPosition.y = 0.005f;
             CreateTeleportAnchor("TeleportAnchor_WaterSourceTank", anchorPosition, WaterTankPosition);
+
+            // 資材探索エリア前（ARCHITECTURE.md 8 節: 主要 4 ポイントにアンカーを置く）
+            Vector3 supplyAnchorPosition = SupplyAreaPosition + new Vector3(0f, 0.011f, -1.2f);
+            CreateTeleportAnchor("TeleportAnchor_SupplyArea", supplyAnchorPosition,
+                SupplyAreaPosition + new Vector3(0f, 0.5f, 0f));
         }
 
         // =====================================================================
@@ -985,7 +1032,7 @@ namespace PlanetSurvival.EditorTools
 
             // 見出し →本文 の順で生成する（ProximityPromptUI は子の TMP_Text を順に解決する）
             TMP_Text titleText = CreateText(canvasRect, "Title", 40f, TextAlignmentOptions.TopLeft,
-                new Vector2(0f, 0.50f), new Vector2(1f, 1f));
+                new Vector2(0f, 0.50f), new Vector2(1f, 1f), true);
             TMP_Text bodyText = CreateText(canvasRect, "Body", 26f, TextAlignmentOptions.TopLeft,
                 new Vector2(0f, 0f), new Vector2(1f, 0.52f));
 
@@ -1020,7 +1067,7 @@ namespace PlanetSurvival.EditorTools
         }
 
         static TMP_Text CreateText(RectTransform parent, string name, float fontSize,
-            TextAlignmentOptions alignment, Vector2 anchorMin, Vector2 anchorMax)
+            TextAlignmentOptions alignment, Vector2 anchorMin, Vector2 anchorMax, bool useBoldFont = false)
         {
             var textObject = new GameObject(name, typeof(RectTransform));
             textObject.transform.SetParent(parent, false);
@@ -1032,14 +1079,37 @@ namespace PlanetSurvival.EditorTools
             rect.offsetMax = new Vector2(-12f, -6f);
 
             var text = textObject.AddComponent<TextMeshProUGUI>();
-            TMP_FontAsset defaultFont = TMP_Settings.defaultFontAsset;
-            if (defaultFont != null) text.font = defaultFont;
+            // フォントは他のプロパティより先に割り当てる（TMP_Settings.defaultFontAsset が
+            // null の状態で fontSize 等へ触れると TMP 内部で NullReferenceException になる）
+            TMP_FontAsset font = ResolveUiFontAsset(useBoldFont);
+            if (font != null)
+            {
+                text.font = font;
+                // 太字用アセットを用意できなかった場合だけ、通常ウェイト＋太字スタイルで代用する
+                if (useBoldFont && s_UiFontAssetBold == null) text.fontStyle = FontStyles.Bold;
+            }
+            else
+            {
+                Debug.LogWarning("[SceneBuilder] テキスト '" + name + "' に割り当てるフォントがありません。");
+            }
             text.fontSize = fontSize;
             text.alignment = alignment;
             text.color = new Color(0.82f, 0.88f, 0.94f, 1f);
             text.text = string.Empty;
             text.raycastTarget = false;
             return text;
+        }
+
+        /// <summary>
+        /// テキストへ割り当てるフォントアセットを返す。
+        /// 太字指定かつ Bold アセットがある場合はそれを使い、無ければ通常ウェイト。
+        /// どちらも無い場合は TMP デフォルト（最後の保険）を返す。
+        /// </summary>
+        static TMP_FontAsset ResolveUiFontAsset(bool useBoldFont)
+        {
+            if (useBoldFont && s_UiFontAssetBold != null) return s_UiFontAssetBold;
+            if (s_UiFontAsset != null) return s_UiFontAsset;
+            return GetTmpDefaultFontAsset();
         }
 
         // =====================================================================
@@ -1771,6 +1841,701 @@ namespace PlanetSurvival.EditorTools
             AssetDatabase.CreateFolder(parent, leaf);
         }
 
+        // =====================================================================
+        // UI フォント保証（プロジェクト内フォント → TMP デフォルト → OS フォント）
+        // =====================================================================
+
+        /// <summary>
+        /// 作成する全 TextMeshProUGUI に割り当てるフォントを解決する（優先順位の高い順）。
+        /// 0) 事前生成済みアセット Assets/Art/Fonts/MPLUS1p-Regular SDF.asset が存在すればそれを読み込んで使う
+        ///    （FontAssetSetup.CreateAndSave が生成したもの。生成は試みない）
+        /// 1) プロジェクト内フォント Assets/Art/Fonts/MPLUS1p-Regular.ttf から動的 SDF アセットを生成
+        /// 2) TMP_Settings.defaultFontAsset（未設定なら TMP Essential Resources を取り込む）
+        /// 3) OS フォント（Yu Gothic UI / Yu Gothic / Meiryo）から動的 SDF アセットを生成
+        /// 4) LiberationSans SDF（日本語グリフ無し。警告を出す）
+        /// 太字用アセットも用意できた場合は s_UiFontAssetBold に保持し、タイトル等へ割り当てる。
+        /// </summary>
+        static TMP_FontAsset EnsureUiFontAsset()
+        {
+            s_UiFontAssetBold = null;
+
+            // 0) 事前生成済みのフォントアセット（FontAssetSetup が生成）— 最優先
+            TMP_FontAsset preparedFont = TryLoadPreparedFontAsset(
+                k_ProjectFontAssetRegularPath, k_ProjectFontAssetBoldPath);
+            if (preparedFont != null)
+            {
+                LogSelectedFontAsset(preparedFont, "事前生成フォントアセット（FontAssetSetup）");
+                return preparedFont;
+            }
+
+            // 1) プロジェクト内フォント（最優先）
+            TMP_FontAsset projectFont = TryCreateProjectFontAsset(
+                k_ProjectFontRegularPath, k_ProjectFontRegularName);
+            if (projectFont != null)
+            {
+                s_UiFontAssetBold = TryCreateProjectFontAsset(
+                    k_ProjectFontBoldPath, k_ProjectFontBoldName);
+                LogSelectedFontAsset(projectFont, "プロジェクト内フォント");
+                return projectFont;
+            }
+
+            // 2) TMP デフォルトフォント（TMP Essential Resources 未導入なら取り込んでから再取得）
+            EnsureTmpEssentialResourcesIfNeeded();
+            TMP_FontAsset tmpDefault = GetTmpDefaultFontAsset();
+            if (tmpDefault != null)
+            {
+                LogSelectedFontAsset(tmpDefault, "TMP デフォルトフォント");
+                return tmpDefault;
+            }
+
+            // 3) OS フォントから生成
+            TMP_FontAsset osFont = TryCreateJapaneseFontAsset();
+            if (osFont != null)
+            {
+                LogSelectedFontAsset(osFont, "OS フォント");
+                return osFont;
+            }
+
+            // 4) 最終フォールバック
+            TMP_FontAsset fallback = FindFallbackFontAsset();
+            Debug.LogWarning("[SceneBuilder] 日本語対応フォントアセットを生成できなかったため、" +
+                             (fallback != null
+                                 ? "LiberationSans SDF にフォールバックします（日本語のガイド文は豆腐表示になります）。"
+                                 : "フォールバック先の LiberationSans SDF も見つかりませんでした（日本語のガイド文は表示できません）。"));
+            return fallback;
+        }
+
+        /// <summary>
+        /// FontAssetSetup.CreateAndSave が生成した「&lt;fontName&gt; SDF.asset」があれば読み込んで返す（生成は試みない）。
+        /// Regular が無ければ null を返し、呼び出し側が次の供給元（ttf からの生成）へフォールバックする。
+        /// 太字用アセットがあれば s_UiFontAssetBold に保持する。
+        /// </summary>
+        static TMP_FontAsset TryLoadPreparedFontAsset(string regularAssetPath, string boldAssetPath)
+        {
+            if (string.IsNullOrEmpty(regularAssetPath)) return null;
+
+            TMP_FontAsset regular = null;
+            try
+            {
+                regular = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(regularAssetPath);
+            }
+            catch (Exception exception)
+            {
+                Debug.LogWarning("[SceneBuilder] 事前生成フォントアセットの読み込みで例外: " + regularAssetPath +
+                                 " / " + exception.Message + "（プロジェクト内フォントからの生成を試みます）");
+                return null;
+            }
+
+            if (regular == null)
+            {
+                Debug.Log("[SceneBuilder] 事前生成フォントアセットは未作成のため、" +
+                          "プロジェクト内フォントからの生成を試みます: " + regularAssetPath);
+                return null;
+            }
+
+            Debug.Log("[SceneBuilder] 事前生成フォントアセットを読み込みました: " + regularAssetPath);
+
+            if (!string.IsNullOrEmpty(boldAssetPath))
+            {
+                try
+                {
+                    s_UiFontAssetBold = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(boldAssetPath);
+                }
+                catch (Exception exception)
+                {
+                    Debug.LogWarning("[SceneBuilder] 事前生成の太字フォントアセットの読み込みで例外: " + boldAssetPath +
+                                     " / " + exception.Message);
+                    s_UiFontAssetBold = null;
+                }
+
+                if (s_UiFontAssetBold != null)
+                    Debug.Log("[SceneBuilder] 事前生成の太字フォントアセットを読み込みました: " + boldAssetPath);
+                else
+                    Debug.LogWarning("[SceneBuilder] 事前生成の太字フォントアセットが見つかりません: " + boldAssetPath +
+                                     "（太字スタイルで代用します）");
+            }
+
+            return regular;
+        }
+
+        /// <summary>
+        /// 採用したフォントアセット名を [SceneBuilder] ログで明示する（どの供給元を使ったかも出す）。
+        /// </summary>
+        static void LogSelectedFontAsset(TMP_FontAsset fontAsset, string source)
+        {
+            if (fontAsset == null) return;
+
+            string assetPath = AssetDatabase.GetAssetPath(fontAsset);
+            Debug.Log("[SceneBuilder] 使用するフォントアセット: " + fontAsset.name +
+                      (string.IsNullOrEmpty(assetPath) ? "（未保存）" : "（" + assetPath + "）") +
+                      " [供給元: " + source + "]" +
+                      (s_UiFontAssetBold != null
+                          ? " / 太字: " + s_UiFontAssetBold.name
+                          : " / 太字: なし（通常ウェイト＋太字スタイルで代用）"));
+        }
+
+        /// <summary>
+        /// プロジェクト内フォント（Assets/Art/Fonts/*.ttf）から AtlasPopulationMode.Dynamic の
+        /// TMP_FontAsset を生成し、"Assets/Art/Fonts/&lt;baseName&gt; SDF.asset" として保存して返す。
+        /// 保存済みアセットがあれば再利用する。失敗時は null（呼び出し側が次段へフォールバックする）。
+        /// </summary>
+        static TMP_FontAsset TryCreateProjectFontAsset(string fontPath, string fontAssetBaseName)
+        {
+            if (string.IsNullOrEmpty(fontPath) || string.IsNullOrEmpty(fontAssetBaseName)) return null;
+
+            // 再実行時は保存済みアセットを再利用する
+            string savedAssetPath = k_FontFolder + "/" + fontAssetBaseName + " SDF.asset";
+            TMP_FontAsset existing = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(savedAssetPath);
+            if (existing != null)
+            {
+                Debug.Log("[SceneBuilder] 生成済みフォントアセットを再利用します: " + savedAssetPath);
+                return existing;
+            }
+
+            if (!ProjectFileExists(fontPath))
+            {
+                Debug.LogWarning("[SceneBuilder] プロジェクト内フォントが見つかりません: " + fontPath +
+                                 "（このフォントを使えないため次の供給元へフォールバックします）。");
+                return null;
+            }
+
+            try
+            {
+                Font projectFont = AssetDatabase.LoadAssetAtPath<Font>(fontPath);
+                if (projectFont == null)
+                {
+                    // 配置直後などで未インポートのときは同期的に取り込んでから再試行する
+                    AssetDatabase.ImportAsset(fontPath,
+                        ImportAssetOptions.ForceSynchronousImport | ImportAssetOptions.ForceUpdate);
+                    projectFont = AssetDatabase.LoadAssetAtPath<Font>(fontPath);
+                }
+
+                if (projectFont == null)
+                {
+                    Debug.LogWarning("[SceneBuilder] プロジェクト内フォントを読み込めませんでした: " + fontPath);
+                    return null;
+                }
+
+                TMP_FontAsset generated = CreateDynamicFontAsset(projectFont, fontAssetBaseName);
+                if (generated == null)
+                {
+                    // TMP の必須リソース（SDF シェーダ等）が未導入だとマテリアル生成に失敗して
+                    // null が返ることがあるため、一度だけ取り込んでから再試行する
+                    Debug.Log("[SceneBuilder] フォントアセット生成が null だったため、" +
+                              "TMP Essential Resources を取り込んで再試行します: " + fontPath);
+                    EnsureTmpEssentialResourcesIfNeeded();
+
+                    Font reloaded = AssetDatabase.LoadAssetAtPath<Font>(fontPath);
+                    if (reloaded != null) projectFont = reloaded;
+
+                    generated = CreateDynamicFontAsset(projectFont, fontAssetBaseName);
+                }
+
+                if (generated == null)
+                {
+                    Debug.LogWarning("[SceneBuilder] プロジェクト内フォント '" + fontPath +
+                                     "' からフォントアセットを生成できませんでした。");
+                    return null;
+                }
+
+                TMP_FontAsset saved = SaveFontAsset(generated);
+                if (saved == null)
+                {
+                    Debug.LogWarning("[SceneBuilder] フォントアセットの保存に失敗しました: " + fontAssetBaseName);
+                    return null;
+                }
+
+                return saved;
+            }
+            catch (Exception exception)
+            {
+                Debug.LogWarning("[SceneBuilder] プロジェクト内フォント '" + fontPath +
+                                 "' からのフォントアセット生成で例外: " + exception.Message);
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// プロジェクト相対パスの実ファイルが存在するかを、カレントディレクトリに依存せずに判定する。
+        /// </summary>
+        static bool ProjectFileExists(string assetRelativePath)
+        {
+            if (string.IsNullOrEmpty(assetRelativePath)) return false;
+            if (File.Exists(assetRelativePath)) return true;
+
+            string projectRoot = Path.GetDirectoryName(Application.dataPath);
+            if (string.IsNullOrEmpty(projectRoot)) return false;
+
+            string absolutePath = Path.Combine(
+                projectRoot, assetRelativePath.Replace('/', Path.DirectorySeparatorChar));
+            return File.Exists(absolutePath);
+        }
+
+        /// <summary>
+        /// TMP_Settings.defaultFontAsset が null のとき、ugui パッケージ同梱の
+        /// 「TMP Essential Resources.unitypackage」を取り込む。
+        /// </summary>
+        static void EnsureTmpEssentialResourcesIfNeeded()
+        {
+            if (GetTmpDefaultFontAsset() != null) return;
+
+            string packagePath = FindTmpEssentialResourcesPackage();
+            if (string.IsNullOrEmpty(packagePath))
+            {
+                Debug.LogWarning("[SceneBuilder] '" + k_TmpEssentialPackageFileName + "' が見つかりません" +
+                                 "（Library/PackageCache/" + k_UguiPackageCachePrefix + "* を確認してください）。");
+                return;
+            }
+
+            try
+            {
+                Debug.Log("[SceneBuilder] TMP のデフォルトフォントが未設定のため取り込みます: " + packagePath);
+                AssetDatabase.ImportPackage(packagePath, false);
+                AssetDatabase.Refresh(ImportAssetOptions.ForceUpdate);
+                ReloadTmpSettings();
+            }
+            catch (Exception exception)
+            {
+                Debug.LogWarning("[SceneBuilder] TMP Essential Resources の取り込みに失敗しました: " + exception.Message);
+                return;
+            }
+
+            if (GetTmpDefaultFontAsset() == null)
+            {
+                Debug.LogWarning("[SceneBuilder] TMP Essential Resources 取り込み後も " +
+                                 "TMP_Settings.defaultFontAsset が null です。");
+            }
+            else
+            {
+                Debug.Log("[SceneBuilder] TMP Essential Resources を取り込みました: " + packagePath);
+            }
+        }
+
+        /// <summary>
+        /// Library/PackageCache/com.unity.ugui@*（無ければ埋め込みパッケージ Packages/com.unity.ugui）から
+        /// 「TMP Essential Resources.unitypackage」を探す。見つからない場合は null。
+        /// </summary>
+        static string FindTmpEssentialResourcesPackage()
+        {
+            var roots = new List<string>();
+
+            const string packageCache = "Library/PackageCache";
+            if (Directory.Exists(packageCache))
+            {
+                string[] cachedPackages = Directory.GetDirectories(
+                    packageCache, k_UguiPackageCachePrefix + "*", SearchOption.TopDirectoryOnly);
+                if (cachedPackages != null) roots.AddRange(cachedPackages);
+            }
+            if (Directory.Exists(k_UguiEmbeddedPackageFolder)) roots.Add(k_UguiEmbeddedPackageFolder);
+
+            for (int r = 0; r < roots.Count; r++)
+            {
+                string[] found = Directory.GetFiles(
+                    roots[r], k_TmpEssentialPackageFileName, SearchOption.AllDirectories);
+                if (found != null && found.Length > 0) return found[0].Replace('\\', '/');
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// TMP_Settings の静的インスタンスを読み直す（取り込み直後のキャッシュを捨てるため）。
+        /// </summary>
+        static void ReloadTmpSettings()
+        {
+            MethodInfo loadDefaultSettings = typeof(TMP_Settings).GetMethod(
+                "LoadDefaultSettings", BindingFlags.Public | BindingFlags.Static);
+            if (loadDefaultSettings == null || loadDefaultSettings.GetParameters().Length != 0) return;
+
+            try
+            {
+                loadDefaultSettings.Invoke(null, null);
+            }
+            catch (Exception exception)
+            {
+                Debug.LogWarning("[SceneBuilder] TMP_Settings の再読み込みに失敗しました: " + exception.Message);
+            }
+        }
+
+        /// <summary>
+        /// TMP_Settings.defaultFontAsset を安全に取得する。
+        /// TMP Settings アセット未導入時は instance が null になり NullReferenceException になるため捕捉する。
+        /// </summary>
+        static TMP_FontAsset GetTmpDefaultFontAsset()
+        {
+            try
+            {
+                return TMP_Settings.defaultFontAsset as TMP_FontAsset;
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// インストール済み OS フォントから k_OsFontCandidates の優先順でフォント名を 1 つ選ぶ。
+        /// どれも無ければ null。
+        /// </summary>
+        static string FindInstalledOsFont()
+        {
+            string[] installedFontNames;
+            try
+            {
+                installedFontNames = Font.GetOSInstalledFontNames();
+            }
+            catch (Exception exception)
+            {
+                Debug.LogWarning("[SceneBuilder] OS フォント一覧の取得に失敗しました: " + exception.Message);
+                return null;
+            }
+
+            if (installedFontNames == null) return null;
+
+            for (int c = 0; c < k_OsFontCandidates.Length; c++)
+            {
+                for (int i = 0; i < installedFontNames.Length; i++)
+                {
+                    if (!string.Equals(installedFontNames[i], k_OsFontCandidates[c],
+                            StringComparison.OrdinalIgnoreCase)) continue;
+                    return installedFontNames[i];
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// OS フォントから動的な TMP_FontAsset を生成し、Assets/Art/Fonts/ に保存して返す。
+        /// プロジェクト内フォントが使えなかった場合の第三候補。失敗時は null。
+        /// </summary>
+        static TMP_FontAsset TryCreateJapaneseFontAsset()
+        {
+            string familyName = FindInstalledOsFont();
+            if (string.IsNullOrEmpty(familyName))
+            {
+                Debug.LogWarning("[SceneBuilder] OS フォント（" + string.Join(" / ", k_OsFontCandidates) +
+                                 "）が見つかりません。");
+                return null;
+            }
+
+            try
+            {
+                Font osFont = Font.CreateDynamicFontFromOSFont(familyName, k_FontSamplingPointSize);
+                if (osFont == null)
+                {
+                    Debug.LogWarning("[SceneBuilder] OS フォント '" + familyName + "' を読み込めませんでした。");
+                    return null;
+                }
+
+                TMP_FontAsset generated = CreateDynamicFontAsset(osFont, familyName);
+                if (generated == null)
+                {
+                    Debug.LogWarning("[SceneBuilder] OS フォント '" + familyName + "' からフォントアセットを生成できませんでした。");
+                    return null;
+                }
+
+                TMP_FontAsset saved = SaveFontAsset(generated);
+                if (saved == null)
+                {
+                    Debug.LogWarning("[SceneBuilder] フォントアセットの保存に失敗しました: " + familyName);
+                    return null;
+                }
+
+                Debug.Log("[SceneBuilder] OS フォントからフォントアセットを生成しました: " +
+                          AssetDatabase.GetAssetPath(saved) + "（" + familyName + "）");
+                return saved;
+            }
+            catch (Exception exception)
+            {
+                Debug.LogWarning("[SceneBuilder] OS フォント '" + familyName + "' からのフォントアセット生成で例外: " +
+                                 exception.Message);
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// Font（プロジェクト内フォント／OS フォント）から AtlasPopulationMode.Dynamic の TMP_FontAsset を
+        /// 生成する。CreateFontAsset はパッケージ版でオーバーロード・既定値が変わるためリフレクションで解決する。
+        /// 生成したアセット名は "&lt;fontAssetBaseName&gt; SDF"（保存パスは SaveFontAsset が決める）。
+        /// </summary>
+        static TMP_FontAsset CreateDynamicFontAsset(Font font, string fontAssetBaseName)
+        {
+            if (font == null) return null;
+
+            MethodInfo createFontAsset = FindCreateFontAssetMethod();
+            if (createFontAsset == null)
+            {
+                Debug.LogWarning("[SceneBuilder] TMP_FontAsset.CreateFontAsset(Font, ...) が見つかりません。");
+                return null;
+            }
+
+            ParameterInfo[] parameters = createFontAsset.GetParameters();
+            var arguments = new object[parameters.Length];
+            arguments[0] = font;
+            for (int i = 1; i < parameters.Length; i++)
+            {
+                arguments[i] = GetCreateFontAssetArgument(parameters[i]);
+            }
+
+            var generated = createFontAsset.Invoke(null, arguments) as TMP_FontAsset;
+            if (generated == null)
+            {
+                Debug.LogWarning("[SceneBuilder] TMP_FontAsset.CreateFontAsset がフォントアセットを返しませんでした" +
+                                 "（引数 " + parameters.Length + " 個のオーバーロードを使用）。");
+                return null;
+            }
+
+            generated.name = fontAssetBaseName + " SDF";
+
+            // 動的アトラス（実行時に日本語グリフを追加生成できる）であることを明示する
+            SetPropertyIfWritable(generated, "atlasPopulationMode", k_DynamicPopulationModeName);
+            SetPropertyIfWritable(generated, "isMultiAtlasTexturesEnabled", true);
+
+            return generated;
+        }
+
+        /// <summary>
+        /// TMP_FontAsset.CreateFontAsset のうち、第 1 引数が Font で
+        /// AtlasPopulationMode を指定できる版（Dynamic 版）を優先して選ぶ。
+        /// デリゲート等の埋められない引数を持つ版は対象外にする。
+        /// </summary>
+        static MethodInfo FindCreateFontAssetMethod()
+        {
+            const string populationModeTypeName = "AtlasPopulationMode";
+
+            MethodInfo withPopulationMode = null;
+            MethodInfo withoutPopulationMode = null;
+            MethodInfo[] methods = typeof(TMP_FontAsset).GetMethods(BindingFlags.Public | BindingFlags.Static);
+
+            for (int i = 0; i < methods.Length; i++)
+            {
+                MethodInfo candidate = methods[i];
+                if (!string.Equals(candidate.Name, "CreateFontAsset", StringComparison.Ordinal)) continue;
+
+                ParameterInfo[] candidateParameters = candidate.GetParameters();
+                if (candidateParameters.Length == 0) continue;
+                if (candidateParameters[0].ParameterType != typeof(Font)) continue;
+                if (!AreParametersFillable(candidateParameters)) continue;
+
+                bool hasPopulationMode = false;
+                for (int p = 1; p < candidateParameters.Length; p++)
+                {
+                    Type parameterType = candidateParameters[p].ParameterType;
+                    if (!string.Equals(parameterType.Name, populationModeTypeName, StringComparison.Ordinal)) continue;
+                    hasPopulationMode = true;
+                    break;
+                }
+
+                // 引数が多い版（アトラス設定まで指定できる版）を優先する
+                if (hasPopulationMode)
+                {
+                    if (withPopulationMode == null ||
+                        candidateParameters.Length > withPopulationMode.GetParameters().Length)
+                    {
+                        withPopulationMode = candidate;
+                    }
+                }
+                else if (withoutPopulationMode == null ||
+                         candidateParameters.Length > withoutPopulationMode.GetParameters().Length)
+                {
+                    withoutPopulationMode = candidate;
+                }
+            }
+
+            return withPopulationMode != null ? withPopulationMode : withoutPopulationMode;
+        }
+
+        /// <summary>
+        /// CreateFontAsset の全引数を既定値で埋められるか（Font / int / bool / 列挙のみ許可）。
+        /// デリゲートや未知の型を含む版は Invoke で失敗するため除外する。
+        /// </summary>
+        static bool AreParametersFillable(ParameterInfo[] parameters)
+        {
+            for (int i = 1; i < parameters.Length; i++)
+            {
+                Type type = parameters[i].ParameterType;
+                if (type == typeof(int) || type == typeof(bool) || type.IsEnum) continue;
+                return false;
+            }
+
+            return true;
+        }
+
+        /// <summary>CreateFontAsset の引数を既定値で埋める（int / 列挙 / bool を型と名前から判定）。</summary>
+        static object GetCreateFontAssetArgument(ParameterInfo parameter)
+        {
+            Type type = parameter.ParameterType;
+            string parameterName = parameter.Name ?? string.Empty;
+
+            if (type == typeof(int))
+            {
+                if (parameterName.IndexOf("padding", StringComparison.OrdinalIgnoreCase) >= 0)
+                    return k_FontAtlasPadding;
+                if (parameterName.IndexOf("width", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    parameterName.IndexOf("height", StringComparison.OrdinalIgnoreCase) >= 0)
+                    return k_FontAtlasSize;
+                if (parameterName.IndexOf("point", StringComparison.OrdinalIgnoreCase) >= 0)
+                    return k_FontSamplingPointSize;
+                return k_FontAtlasSize;
+            }
+
+            if (type == typeof(bool)) return true;
+
+            if (type.IsEnum)
+            {
+                bool isPopulationMode = string.Equals(
+                    type.Name, "AtlasPopulationMode", StringComparison.Ordinal);
+                string[] candidates = isPopulationMode
+                    ? new[] { k_DynamicPopulationModeName }
+                    : new[] { k_SdfRenderModeName, "SDFAA", "SDF8" };
+
+                for (int i = 0; i < candidates.Length; i++)
+                {
+                    if (!Enum.IsDefined(type, candidates[i])) continue;
+                    return Enum.Parse(type, candidates[i]);
+                }
+
+                return Activator.CreateInstance(type);
+            }
+
+            if (parameter.HasDefaultValue && parameter.DefaultValue != null &&
+                parameter.DefaultValue != Type.Missing)
+            {
+                return parameter.DefaultValue;
+            }
+
+            return type.IsValueType ? Activator.CreateInstance(type) : null;
+        }
+
+        /// <summary>書き込み可能なプロパティがあれば値を設定する（版差でプロパティが無い場合は何もしない）。</summary>
+        static void SetPropertyIfWritable(UnityEngine.Object target, string propertyName, object value)
+        {
+            if (target == null || value == null) return;
+
+            PropertyInfo property = target.GetType().GetProperty(
+                propertyName, BindingFlags.Public | BindingFlags.Instance);
+            if (property == null || !property.CanWrite) return;
+
+            try
+            {
+                if (value is string && property.PropertyType.IsEnum)
+                {
+                    property.SetValue(target, Enum.Parse(property.PropertyType, (string)value));
+                    return;
+                }
+
+                if (property.PropertyType == value.GetType())
+                {
+                    property.SetValue(target, value);
+                }
+            }
+            catch (Exception)
+            {
+                // 版差で設定できなくても致命的ではないため継続する
+            }
+        }
+
+        /// <summary>
+        /// 生成したフォントアセットを Assets/Art/Fonts/ に保存して返す。
+        /// アトラステクスチャとマテリアルはサブアセットとして保存する。
+        /// 保存に失敗してもメモリ上のアセットで処理を継続する。
+        /// </summary>
+        static TMP_FontAsset SaveFontAsset(TMP_FontAsset fontAsset)
+        {
+            if (fontAsset == null) return null;
+
+            EnsureFolder(k_FontFolder);
+            string assetPath = k_FontFolder + "/" + fontAsset.name.Replace('/', '_') + ".asset";
+
+            TMP_FontAsset existing = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(assetPath);
+            if (existing != null)
+            {
+                // 再実行時は生成済みアセットを再利用する
+                return existing;
+            }
+
+            try
+            {
+                Texture2D[] atlasTextures = GetFontAtlasTextures(fontAsset);
+                if (atlasTextures != null)
+                {
+                    for (int i = 0; i < atlasTextures.Length; i++)
+                    {
+                        if (atlasTextures[i] == null) continue;
+                        atlasTextures[i].name = atlasTextures.Length > 1
+                            ? fontAsset.name + " Atlas " + i
+                            : fontAsset.name + " Atlas";
+                    }
+                }
+                if (fontAsset.material != null) fontAsset.material.name = fontAsset.name + " Material";
+
+                AssetDatabase.CreateAsset(fontAsset, assetPath);
+
+                if (atlasTextures != null)
+                {
+                    for (int i = 0; i < atlasTextures.Length; i++)
+                    {
+                        if (atlasTextures[i] != null)
+                            AssetDatabase.AddObjectToAsset(atlasTextures[i], fontAsset);
+                    }
+                }
+                if (fontAsset.material != null)
+                    AssetDatabase.AddObjectToAsset(fontAsset.material, fontAsset);
+
+                EditorUtility.SetDirty(fontAsset);
+                AssetDatabase.SaveAssets();
+
+                TMP_FontAsset saved = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(assetPath);
+                return saved != null ? saved : fontAsset;
+            }
+            catch (Exception exception)
+            {
+                Debug.LogWarning("[SceneBuilder] フォントアセットの保存に失敗しました" +
+                                 "（メモリ上のアセットで継続します）: " + exception.Message);
+                return fontAsset;
+            }
+        }
+
+        /// <summary>フォントアセットのアトラステクスチャ配列を取得する（版差に耐えるためリフレクション）。</summary>
+        static Texture2D[] GetFontAtlasTextures(TMP_FontAsset fontAsset)
+        {
+            if (fontAsset == null) return null;
+
+            PropertyInfo property = typeof(TMP_FontAsset).GetProperty(
+                "atlasTextures", BindingFlags.Public | BindingFlags.Instance);
+            if (property != null) return property.GetValue(fontAsset) as Texture2D[];
+
+            FieldInfo field = typeof(TMP_FontAsset).GetField(
+                "atlasTextures", BindingFlags.Public | BindingFlags.Instance);
+            return field != null ? field.GetValue(fontAsset) as Texture2D[] : null;
+        }
+
+        /// <summary>フォールバック先の LiberationSans SDF（TMP 既定フォント）を探す。</summary>
+        static TMP_FontAsset FindFallbackFontAsset()
+        {
+            TMP_FontAsset settingsFont = GetTmpDefaultFontAsset();
+            if (settingsFont != null) return settingsFont;
+
+            TMP_FontAsset liberationSans = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(k_LiberationSansSdfPath);
+            if (liberationSans != null) return liberationSans;
+
+            string[] guids = AssetDatabase.FindAssets("LiberationSans SDF t:TMP_FontAsset");
+            if (guids != null)
+            {
+                for (int i = 0; i < guids.Length; i++)
+                {
+                    string path = AssetDatabase.GUIDToAssetPath(guids[i]);
+                    if (string.IsNullOrEmpty(path)) continue;
+
+                    TMP_FontAsset candidate = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(path);
+                    if (candidate != null) return candidate;
+                }
+            }
+
+            return null;
+        }
+
         static void EnsureBoxCollider(GameObject target, Vector3 center, Vector3 size, bool isTrigger)
         {
             var box = target.GetComponent<BoxCollider>();
@@ -1816,17 +2581,48 @@ namespace PlanetSurvival.EditorTools
         }
 
         /// <summary>
-        /// XROrigin のシリアライズフィールド（m_Origin / m_CameraFloorOffsetObject / m_Camera）を配線する。
-        /// パッケージ側のフィールド名が異なる場合は警告のみで継続する。
+        /// XROrigin の参照（Origin / Camera Offset / Camera / 目線高さ）を配線する。
+        /// Origin は公開プロパティ（Origin）で設定する。XR CoreUtils 2.6 のシリアライズ
+        /// フィールド名は 'm_OriginBaseGameObject' であり、'm_Origin' は存在しない。
         /// </summary>
         static void ConfigureXrOrigin(XROrigin origin, GameObject originRoot, GameObject cameraOffset, Camera camera)
         {
             if (origin == null) return;
 
-            SetObjectField(origin, "m_Origin", originRoot);
+            // 公開プロパティ Origin（XR CoreUtils 2.x で get/set 公開）で設定する
+            origin.Origin = originRoot;
+
+            // シリアライズ側に反映されたかを確認し、反映されていない場合のみ
+            // XR CoreUtils 2.6 のシリアライズフィールド名で設定する
+            if (!HasSerializedReference(origin, originRoot))
+            {
+                Debug.LogWarning("[SceneBuilder] XROrigin.Origin プロパティの設定がシリアライズに" +
+                                 "反映されなかったため、フィールド 'm_OriginBaseGameObject' で設定します。");
+                SetObjectField(origin, "m_OriginBaseGameObject", originRoot);
+            }
+
             SetObjectField(origin, "m_CameraFloorOffsetObject", cameraOffset);
             SetObjectField(origin, "m_Camera", camera);
             SetFloatField(origin, "m_CameraYOffset", 0f);
+        }
+
+        /// <summary>
+        /// 対象オブジェクトのシリアライズフィールドのいずれかが value を参照しているかを調べる。
+        /// （プロパティ経由の設定がシリアライズへ反映されたかの検証用）
+        /// </summary>
+        static bool HasSerializedReference(UnityEngine.Object target, UnityEngine.Object value)
+        {
+            if (target == null || value == null) return false;
+
+            var serialized = new SerializedObject(target);
+            SerializedProperty iterator = serialized.GetIterator();
+            while (iterator.NextVisible(true))
+            {
+                if (iterator.propertyType != SerializedPropertyType.ObjectReference) continue;
+                if (iterator.objectReferenceValue == value) return true;
+            }
+
+            return false;
         }
 
         static void SetFloatField(UnityEngine.Object target, string fieldName, float value)

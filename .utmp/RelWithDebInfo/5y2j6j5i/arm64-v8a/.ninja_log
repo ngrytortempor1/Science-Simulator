@@ -1,0 +1,10 @@
+# ninja log v5
+22	830	8178995102137540	GameActivity/CMakeFiles/game.dir/UGAInputKeyEvent.cpp.o	1d0b98bd38fb08e8
+13	838	8178995102169141	GameActivity/CMakeFiles/game.dir/UGAEntry.cpp.o	ca222732e6a745a9
+0	840	8178995102412857	GameActivity/CMakeFiles/game.dir/UGAConfiguration.cpp.o	256865946c2e7391
+27	842	8178995102468702	GameActivity/CMakeFiles/game.dir/UGAInputMotionEvent.cpp.o	59566b8405c11c59
+5	849	8178995102789669	GameActivity/CMakeFiles/game.dir/UGADebug.cpp.o	fb0315a259bc6528
+17	988	8178995104193214	GameActivity/CMakeFiles/game.dir/UGAInput.cpp.o	cb009437dbee3f8b
+32	1036	8178995104686820	GameActivity/CMakeFiles/game.dir/UGASoftKeyboard.cpp.o	fe2d102028247bba
+9	1067	8178995104936738	GameActivity/CMakeFiles/game.dir/UGAApplication.cpp.o	c4d57b5aee01efa0
+1068	1163	8178995105947117	C:/Users/fumih/PlanetSurvivalVR/Library/Bee/Android/Prj/IL2CPP/Gradle/unityLibrary/build/intermediates/cxx/RelWithDebInfo/5y2j6j5i/obj/arm64-v8a/libgame.so	10ea3035b02bc145
