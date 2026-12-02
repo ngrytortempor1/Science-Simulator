@@ -46,6 +46,9 @@
 | --- | --- | --- | --- | --- |
 | Android（Meta Quest 3S スタンドアロン） | `Releases/ScienceSimulator-v0.1.0.apk` | 49,625,865 bytes（47.33 MB） | `2F0173F95C4CA02C50B46660B076D75C7AEDBAB98EF77E5F6B52870B9C71A7AF` | アプリ ID：`jp.oshuspace.planetsurvivalvr` |
 | Windows（PC VR / OpenXR） | `Releases/ScienceSimulator-v0.1.0-Windows.zip` | 44,032,814 bytes（約 42.0 MB） | `09A8ADFDBE6EF515EA3080353B95A3D36B9246F41C9240529CBD5312A40A8E24` | `ScienceSimulator.exe`、`ScienceSimulator_Data` 等一式を収録 |
+| Windows（デスクトップ確認用 / 非 XR） | `Releases/ScienceSimulator-v0.1.0-WindowsDesktop.zip` | 44,035,361 bytes（約 42.0 MB） | `7947BC533278DC5115B303B9131B92C302707855F085C9A95B4708C4D755B23E` | `ScienceSimulatorDesktop.exe`、`ScienceSimulatorDesktop_Data` 等一式を収録。VR ヘッドセット無しでの確認用（XR Device Simulator 使用） |
+
+> **デスクトップ確認用 Windows 版の位置づけ**：VR ヘッドセット無しで Windows PC の画面上で起動・操作確認をするための確認用ビルドです。XR（OpenXR）は起動せず、XR Device Simulator（マウス／キーボードで HMD と両コントローラを模擬する仕組み）で操作します。正式な体験用は Meta Quest 3S スタンドアロン版および Windows PC VR 版であり、本ビルドはあくまで確認用です。
 
 ### Windows 版（PC VR）の実行方法
 
@@ -53,6 +56,12 @@
 2. PC 側に Meta Quest Link アプリをインストールし、OpenXR ランタイムとして有効化します。
 3. Quest を Quest Link または Air Link で PC に接続します。
 4. 接続された状態で、展開したフォルダ内の `ScienceSimulator.exe` を起動します。
+
+### Windows 版（デスクトップ確認用）の実行方法
+
+1. `Releases/ScienceSimulator-v0.1.0-WindowsDesktop.zip` を任意のフォルダに展開します。
+2. 展開したフォルダ内の `ScienceSimulatorDesktop.exe` を起動します（VR ヘッドセットや Quest Link / Air Link の接続は不要です）。
+3. 起動後は、XR Device Simulator を使いマウス／キーボードで HMD と両コントローラを模擬して操作します。
 
 リリース内容の詳細は [`docs/RELEASE_NOTES_v0.1.0.md`](./docs/RELEASE_NOTES_v0.1.0.md)、その他ドキュメントの一覧は [`docs/INDEX.md`](./docs/INDEX.md) を参照してください。
 
@@ -78,6 +87,7 @@ Unity `6000.3.29f1`（6.3 LTS）で本プロジェクトを開き、以下のい
 
 - **Android 版（Quest APK）**：メニューバーの `PlanetSurvival/Build Quest APK` を実行
 - **Windows 版（PC VR）**：メニューバーの `PlanetSurvival/Build Windows PC VR` を実行
+- **Windows 版（デスクトップ確認用）**：メニューバーの `PlanetSurvival/Build Windows Desktop (確認用)` を実行
 
 ### batchmode（コマンドライン）からビルド
 
@@ -89,8 +99,13 @@ Unity `6000.3.29f1`（6.3 LTS）で本プロジェクトを開き、以下のい
   ```text
   -executeMethod PlanetSurvival.EditorTools.WindowsBuildPipeline.BuildWindowsPlayer
   ```
+- **Windows 版（デスクトップ確認用）**：
+  ```text
+  -executeMethod PlanetSurvival.EditorTools.DesktopBuildPipeline.BuildWindowsDesktop
+  ```
 
 ## 注意点
 
 - 本プロジェクトは、奥州宇宙遊学館向けグループ発表のための提案用デモです。
 - **実機での最終確認は未実施**です（Meta Quest 3S スタンドアロンでの動作、Windows PC VR での動作とも未検証です）。
+- **デスクトップ確認用 Windows 版**については、開発環境でヘッドレス起動テストを実施し、起動して動作し続けることおよびログに例外が出ないことを確認済みです（2026-12-02）。ただし、**画面表示を伴う通常起動での最終確認は未実施**です。
