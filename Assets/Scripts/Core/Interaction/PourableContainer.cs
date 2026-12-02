@@ -1,3 +1,4 @@
+using System;
 using UnityEngine;
 
 namespace PlanetSurvival.Core.Interaction
@@ -18,8 +19,21 @@ namespace PlanetSurvival.Core.Interaction
 
         private WaterContainerState containerState;
 
+        // 注ぎ状態イベントの発火間引き（計画 §4.2 / C-2 の最小改変。既存ロジックには影響しない）
+        private const float PourStateTiltStep = 0.05f;
+        private bool hasReportedPourState;
+        private bool lastReportedPouring;
+        private float lastReportedTiltRate = -1f;
+
         /// <summary>現在注いでいる（傾き閾値を超え、かつ液体が残っている）か。</summary>
         public bool IsPouring { get; private set; }
+
+        /// <summary>
+        /// 注ぎ状態の変化時 (isPouring, tiltRate)。
+        /// tiltRate は <c>Clamp01(InverseLerp(thresholdCos, -1f, upDot))</c>（注ぎ流量係数と同じ式）で、
+        /// 毎フレームではなく bool の変化時と傾き 0.05 刻みの変化時にのみ発火する。
+        /// </summary>
+        public event Action<bool, float> OnPourStateChanged;
 
         private void Awake()
         {
@@ -36,6 +50,7 @@ namespace PlanetSurvival.Core.Interaction
         {
             IsPouring = false;
             StopPourParticles();
+            NotifyPourStateChanged(0f);
         }
 
         /// <summary>
@@ -53,6 +68,9 @@ namespace PlanetSurvival.Core.Interaction
             float thresholdCos = Mathf.Cos(pourAngleThresholdDeg * Mathf.Deg2Rad);
             IsPouring = containerState.waterAmount > 0.005f && upDot < thresholdCos;
 
+            float flow01 = IsPouring ? Mathf.Clamp01(Mathf.InverseLerp(thresholdCos, -1f, upDot)) : 0f;
+            NotifyPourStateChanged(flow01);
+
             if (!IsPouring)
             {
                 StopPourParticles();
@@ -61,7 +79,6 @@ namespace PlanetSurvival.Core.Interaction
 
             UpdatePourParticles();
 
-            float flow01 = Mathf.Clamp01(Mathf.InverseLerp(thresholdCos, -1f, upDot));
             float rate = maxPourRatePerSec * Mathf.Max(0.15f, flow01);
             float delta = Mathf.Min(containerState.waterAmount, rate * deltaTime);
             if (delta <= 0f) return;
@@ -72,6 +89,29 @@ namespace PlanetSurvival.Core.Interaction
             float turbidity = containerState.turbidity;
             containerState.RemoveWater(delta);
             receiver.ReceiveWater(delta, turbidity);
+        }
+
+        /// <summary>
+        /// 注ぎ状態の変化を購読者へ通知する（bool 変化時と傾き 0.05 刻みの変化時のみ）。
+        /// </summary>
+        /// <param name="tiltRate">傾き率（0.0〜1.0）。</param>
+        private void NotifyPourStateChanged(float tiltRate)
+        {
+            if (OnPourStateChanged == null) return;
+
+            float clamped = Mathf.Clamp01(tiltRate);
+
+            if (hasReportedPourState && lastReportedPouring == IsPouring)
+            {
+                if (!IsPouring) return;
+                if (Mathf.Abs(clamped - lastReportedTiltRate) < PourStateTiltStep) return;
+            }
+
+            hasReportedPourState = true;
+            lastReportedPouring = IsPouring;
+            lastReportedTiltRate = clamped;
+
+            OnPourStateChanged(IsPouring, clamped);
         }
 
         private WaterReceiver FindReceiver()

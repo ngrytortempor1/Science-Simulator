@@ -1,0 +1,45 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 631770840fec63c419c6dc77d287b34d, type: 3}
+  m_Name: ChemicalReactionTable
+  m_EditorClassIdentifier: Assembly-CSharp::PlanetSurvival.Missions.Chemical.ChemicalReactionTable
+  reactions:
+  - reactionId: 1
+    typeA: 0
+    typeB: 1
+    reactionName: "\u6709\u6BD2\u30AC\u30B9\u767A\u751F"
+    bubbleIntensity: 0.9
+    useSteam: 1
+    useHeaterGlow: 0
+    useSplash: 0
+    isDangerous: 1
+    description: "\u5869\u7D20\u30AC\u30B9\u304C\u767A\u751F\u3002\u5438\u3044\u8FBC\u3080\u3068\u547C\u5438\u56F0\u96E3\u3084\u547D\u306E\u5371\u967A\u3002\u5BB6\u5EAD\u3067\u6700\u3082\u591A\u3044\u300C\u6DF7\u305C\u308B\u306A\u5371\u967A\u300D\u4E8B\u6545\u3002"
+  - reactionId: 2
+    typeA: 2
+    typeB: 3
+    reactionName: "\u6025\u6FC0\u306A\u767A\u71B1\u30FB\u7A81\u6CB8"
+    bubbleIntensity: 1
+    useSteam: 1
+    useHeaterGlow: 1
+    useSplash: 1
+    isDangerous: 1
+    description: "\u6FC0\u3057\u3044\u4E2D\u548C\u71B1\u3067\u6DB2\u4F53\u304C\u7A81\u7136\u5439\u304D\u51FA\u3057\u3001\u91CD\u5EA6\u306E\u30E4\u30B1\u30C9\u3084\u5931\u660E\u306E\u5371\u967A\u304C\u3042\u308B\u3002"
+  - reactionId: 3
+    typeA: 4
+    typeB: 1
+    reactionName: "\u5BFE\u7167\u5B9F\u9A13\uFF08\u5B89\u5168\u306A\u53CD\u5FDC\uFF09"
+    bubbleIntensity: 0.5
+    useSteam: 0
+    useHeaterGlow: 0
+    useSplash: 0
+    isDangerous: 0
+    description: "\u6CE1\u306F\u51FA\u308B\u304C\u7121\u6BD2\u306E\u4E8C\u9178\u5316\u70AD\u7D20\u3002\u898B\u305F\u76EE\u3060\u3051\u3067\u306F\u5371\u967A\u3092\u5224\u65AD\u3067\u304D\u306A\u3044\u305F\u3081\u3001\u5FC5\u305A\u30E9\u30D9\u30EB\u78BA\u8A8D\u304C\u5FC5\u8981\u3002"

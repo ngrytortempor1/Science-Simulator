@@ -32,6 +32,10 @@ using PlanetSurvival.Core.Interaction;
 using PlanetSurvival.Core.Locomotion;
 using PlanetSurvival.Core.Mission;
 using PlanetSurvival.Core.UI;
+using PlanetSurvival.Effects;
+using PlanetSurvival.Feedback;
+using PlanetSurvival.Missions.Chemical;
+using PlanetSurvival.Missions.Gravity;
 using PlanetSurvival.Missions.WaterPurification;
 using TMPro;
 using Unity.XR.CoreUtils;
@@ -108,6 +112,8 @@ namespace PlanetSurvival.EditorTools
         const string MatBaseBody = "Mat_Base_Body";
         const string MatAccentCyan = "Mat_Accent_Cyan";
         const string MatPlanetRock = "Mat_Planet_Rock";
+        const string MatTargetRing = "Mat_Target_Ring";
+        const string MatRubber = "Mat_Rubber";
 
         // 必須子オブジェクト名（ASSET_SPEC.md 第 2 節 / ARCHITECTURE.md 第 13 節の契約）
         const string LiquidMeshName = "LiquidMesh";
@@ -159,6 +165,60 @@ namespace PlanetSurvival.EditorTools
         static readonly Vector3 SizePlanetRock = new Vector3(1.60f, 1.10f, 1.40f);
         static readonly Vector3 SizeWaterSourceTank = new Vector3(1.20f, 1.40f, 1.00f);
 
+        // ---- W6 追加: 重力／化学ステーション（計画 §3.2 / §3.3 / C-6 の座標） ----
+        static readonly Vector3 GravityStationPosition = new Vector3(-2.4f, 0.01f, 0.2f);
+        static readonly Vector3 ChemicalStationPosition = new Vector3(-2.4f, 0.01f, -1.8f);
+        const float k_StationYaw = 90f;
+
+        static readonly Vector3 SizeGravityFrame = new Vector3(0.90f, 2.20f, 0.50f);
+        static readonly Vector3 SizeTargetRing = new Vector3(0.90f, 0.90f, 0.12f);
+        static readonly Vector3 SizeDraftChamber = new Vector3(0.90f, 0.55f, 0.60f);
+        static readonly Vector3 SizeChemicalBottle = new Vector3(0.07f, 0.16f, 0.07f);
+        static readonly Vector3 SizeReactionBeaker = new Vector3(0.12f, 0.14f, 0.12f);
+        static readonly Vector3 SizeSpringDoll = new Vector3(0.10f, 0.26f, 0.10f);
+
+        // 重力フレームの配置。設計 1-3 の落下距離 2.0m を確保するため、フレームは作業台の天板ではなく
+        // 床（ステーション直下）へ置き、落下経路が作業台に干渉しない位置へ逃がす。
+        // フレームの支柱（幅 0.90 の両端）が実験台（x ±0.90）に食い込まない位置へ置く。
+        const float k_GravityFrameLocalX = -1.45f;
+        const float k_GravityFrameLocalZ = -0.05f;
+        const float k_DropSocketWorldHeight = 2.0f;
+
+        // 重力フレーム内の必須子オブジェクト（FBX に無くても同名生成する。§3.2）
+        const string k_DropSocketPointName = "DropSocketPoint";
+        const string k_PendulumAnchorPointName = "PendulumAnchorPoint";
+        const string k_PendulumArmName = "PendulumArm";
+
+        // 設計 1-3 の寸法（フレーム内ローカル）
+        const float k_PendulumAnchorLocalY = 2.06f;
+        const float k_PendulumLength = 1.00f;
+        const float k_DropLandingSensorY = 0.05f;
+
+        // ターゲットリングの回転面（ローカル +X 方向の投てき）
+        const float k_TargetRingRadius = 0.45f;
+
+        // シーン内ターゲット ID（W6 追加。MissionData.targetObjectId と一致させる）
+        const string k_TargetGravityStation = "GravityStation";
+        const string k_TargetChemicalStation = "ChemicalStation";
+
+        // 音声・VFX テクスチャのアセットフォルダ（司令塔決定 C-4: Assets/Audio 直下の WAV 20 種）
+        const string k_AudioFolder = "Assets/Audio";
+        const string k_EffectTextureFolder = "Assets/Art/Effects";
+
+        // 化学ステーションの薬品ボトル 5 本（司令塔決定: 5 本で確定）
+        static readonly ChemicalType[] k_ChemicalBottleTypes =
+        {
+            ChemicalType.ChlorineBleach, ChemicalType.AcidCleaner, ChemicalType.StrongAcid,
+            ChemicalType.StrongAlkali, ChemicalType.BakingSoda
+        };
+
+        static readonly string[] k_ChemicalBottleObjectNames =
+        {
+            "ChemicalBottle_A_ChlorineBleach", "ChemicalBottle_B_AcidCleaner",
+            "ChemicalBottle_C_StrongAcid", "ChemicalBottle_D_StrongAlkali",
+            "ChemicalBottle_E_BakingSoda"
+        };
+
         // 惑星の岩の散在配置（ARCHITECTURE.md 10.3 / ASSET_SPEC.md 4.4）
         const int k_RockCount = 14;
         const int k_RockSeed = 20261202;
@@ -184,6 +244,9 @@ namespace PlanetSurvival.EditorTools
 
         static SceneMaterials s_Materials;
         static TMP_FontAsset s_UiFontAsset;
+
+        // W6 追加: 化学反応テーブル（CreateMissionAssets が生成し、BuildChemicalStation が配線する）
+        static ChemicalReactionTable s_ReactionTable;
 
         // 太字用フォントアセット（タイトル等）。生成できない場合は null で、通常ウェイト＋Bold スタイルで代用する。
         static TMP_FontAsset s_UiFontAssetBold;
@@ -264,6 +327,13 @@ namespace PlanetSurvival.EditorTools
             BuildInteractiveItems(context);
             BuildExplorationArea(context);
             BuildRocks(context);
+
+            // ---- W6 追加（計画 §3）: 重力／化学ステーション・VFX 6 種・Feedback 結線 ----
+            BuildGravityStation(context);
+            BuildChemicalStation(context);
+            BuildVfxObjects(context);
+            BuildFeedbackServices(context);
+
             BuildXrDeviceSimulator(context);
             WireMissionFlow(context);
 
@@ -277,7 +347,8 @@ namespace PlanetSurvival.EditorTools
 
             Debug.Log("[SceneBuilder] 構築完了: PlanetGround / BasePlatform / XROrigin / MissionConsole / " +
                       "LabWorkbench / FiltrationUnit / DistillationUnit / WaterSourceTank / 岩 x" + k_RockCount +
-                      " / XRDeviceSimulator / ScriptableObjects 4 件 / マテリアル 14 件");
+                      " / GravityStation / ChemicalStation / VFX 一式 / FeedbackServices / " +
+                      "XRDeviceSimulator / ScriptableObjects 5 件 / マテリアル 16 件");
         }
 
         // =====================================================================
@@ -973,6 +1044,934 @@ namespace PlanetSurvival.EditorTools
         }
 
         // =====================================================================
+        // W6 追加: 重力実験ステーション（計画 §3.2）
+        // =====================================================================
+
+        static void BuildGravityStation(BuildContext context)
+        {
+            var stationRoot = new GameObject(k_TargetGravityStation);
+            stationRoot.transform.SetParent(null);
+            stationRoot.transform.position = GravityStationPosition;
+            stationRoot.transform.rotation = Quaternion.Euler(0f, k_StationYaw, 0f);
+            context.GravityStationRoot = stationRoot.transform;
+
+            var fieldManager = stationRoot.AddComponent<GravityFieldManager>();
+            context.GravityFieldManager = fieldManager;
+
+            // 実験台（§3.2: 既存 lab_workbench を流用）
+            var bench = new GameObject("GravityWorkbench");
+            bench.transform.SetParent(stationRoot.transform, false);
+            bench.transform.localPosition = Vector3.zero;
+            bench.transform.localRotation = Quaternion.identity;
+            LoadModelOrFallback("lab_workbench", SizeLabWorkbench, bench.transform);
+            context.GravityWorkbench = bench.transform;
+
+            // ---- 落下＆振り子フレーム（床上に置き、落下距離 2.0m を確保する） ----
+            var frame = new GameObject("GravityFrame");
+            frame.transform.SetParent(stationRoot.transform, false);
+            frame.transform.localPosition = new Vector3(k_GravityFrameLocalX, 0f, k_GravityFrameLocalZ);
+            frame.transform.localRotation = Quaternion.identity;
+            LoadModelOrFallback("gravity_frame", SizeGravityFrame, frame.transform);
+            context.GravityFrame = frame.transform;
+
+            // 必須子オブジェクト（FBX に無くても同名生成する。§3.2）
+            Transform dropSocketPoint = EnsureNamedChild(frame.transform, k_DropSocketPointName,
+                new Vector3(0f, k_DropSocketWorldHeight, 0f));
+            Transform pendulumAnchor = EnsureNamedChild(frame.transform, k_PendulumAnchorPointName,
+                new Vector3(0f, k_PendulumAnchorLocalY, -0.25f));
+
+            // ---- 振り子アーム（原点＝支点。HingeJoint はワールド固定アンカーへ接続） ----
+            Transform armTransform = EnsureNamedChild(frame.transform, k_PendulumArmName,
+                pendulumAnchor.localPosition);
+
+            Rigidbody armBody = armTransform.gameObject.GetComponent<Rigidbody>();
+            if (armBody == null) armBody = armTransform.gameObject.AddComponent<Rigidbody>();
+            armBody.useGravity = false;
+            armBody.mass = 0.05f;
+            armBody.interpolation = RigidbodyInterpolation.Interpolate;
+
+            HingeJoint hinge = armTransform.gameObject.GetComponent<HingeJoint>();
+            if (hinge == null) hinge = armTransform.gameObject.AddComponent<HingeJoint>();
+            hinge.autoConfigureConnectedAnchor = false;
+            hinge.connectedBody = null;
+            hinge.anchor = Vector3.zero;
+            hinge.connectedAnchor = armTransform.position;
+            hinge.axis = Vector3.forward;
+            hinge.useLimits = false;
+
+            if (FindDescendant(armTransform, "ArmRod") == null)
+            {
+                AddPart(armTransform, "ArmRod", PrimitiveType.Cylinder,
+                    new Vector3(0f, -k_PendulumLength * 0.5f, 0f),
+                    new Vector3(0.02f, k_PendulumLength, 0.02f), s_Materials.MetalStand, false, null);
+            }
+
+            var armGravityBody = armTransform.gameObject.AddComponent<GravityAffectedBody>();
+            SetObjectField(armGravityBody, "gravityFieldManager", fieldManager);
+
+            // 重りソケット（アーム先端 = 支点から 1.0m 下）
+            var weightSocketObject = new GameObject("PendulumWeightSocket");
+            weightSocketObject.transform.SetParent(armTransform, false);
+            weightSocketObject.transform.localPosition = new Vector3(0f, -k_PendulumLength, 0f);
+            AddSocketCollider(weightSocketObject, new Vector3(0.14f, 0.14f, 0.14f));
+            var weightSocket = weightSocketObject.AddComponent<XRSocketInteractor>();
+            weightSocket.attachTransform = CreateAttachTransform(weightSocketObject.transform).transform;
+
+            // ---- 落下装置（着地センサーは自身の Trigger で鉄球を検出する） ----
+            var landingSensor = new GameObject("DropLandingSensor");
+            landingSensor.transform.SetParent(frame.transform, false);
+            landingSensor.transform.localPosition = new Vector3(0f, k_DropLandingSensorY, 0f);
+            var landingCollider = landingSensor.AddComponent<BoxCollider>();
+            landingCollider.center = Vector3.zero;
+            landingCollider.size = new Vector3(0.90f, 0.10f, 0.50f);
+            landingCollider.isTrigger = true;
+
+            // 落下ソケット（上部横梁中央 = 高さ 2.0m）
+            var dropSocketObject = new GameObject("DropSocket");
+            dropSocketObject.transform.SetParent(dropSocketPoint, false);
+            dropSocketObject.transform.localPosition = Vector3.zero;
+            AddSocketCollider(dropSocketObject, new Vector3(0.20f, 0.20f, 0.20f));
+            var dropSocket = dropSocketObject.AddComponent<XRSocketInteractor>();
+            dropSocket.attachTransform = CreateAttachTransform(dropSocketObject.transform).transform;
+
+            XRGrabInteractable ironBallGrab;
+            Rigidbody ironBall = CreateGravityBall("DropBall_Iron", dropSocketPoint.position, 0.10f,
+                s_Materials.MetalDark, fieldManager, out ironBallGrab);
+            AddFeedbackHooks(ironBall.gameObject, SurfaceMaterialType.Metal);
+
+            var dropStation = landingSensor.AddComponent<DropExperimentStation>();
+            SetObjectField(dropStation, "gravityFieldManager", fieldManager);
+            SetObjectField(dropStation, "dropSocket", dropSocket);
+            SetObjectField(dropStation, "dropBall", ironBall);
+            SetObjectField(dropStation, "ballRestPoint", dropSocketPoint);
+            context.DropStation = dropStation;
+
+            // ---- 振り子の重り（トレイに置く。装着はプレイヤー操作） ----
+            XRGrabInteractable pendulumWeightGrab;
+            Rigidbody pendulumWeight = CreateGravityBall("PendulumWeight",
+                bench.transform.TransformPoint(new Vector3(-0.55f, 0.92f, 0.25f)), 0.08f,
+                s_Materials.MetalCap, fieldManager, out pendulumWeightGrab);
+            AddFeedbackHooks(pendulumWeight.gameObject, SurfaceMaterialType.Metal);
+
+            // 紐（支点-重り間。PendulumExperimentStation が毎フレーム更新する）
+            Transform lineObject = EnsureNamedChild(frame.transform, "PendulumLine", Vector3.zero);
+            LineRenderer pendulumLine = lineObject.gameObject.GetComponent<LineRenderer>();
+            if (pendulumLine == null) pendulumLine = lineObject.gameObject.AddComponent<LineRenderer>();
+            pendulumLine.useWorldSpace = true;
+            pendulumLine.positionCount = 2;
+            pendulumLine.widthMultiplier = 0.006f;
+            pendulumLine.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            pendulumLine.sharedMaterial = s_Materials.AccentCyan;
+
+            var pendulumStation = landingSensor.AddComponent<PendulumExperimentStation>();
+            SetObjectField(pendulumStation, "gravityFieldManager", fieldManager);
+            SetObjectField(pendulumStation, "weightSocket", weightSocket);
+            SetObjectField(pendulumStation, "pendulumArm", armBody);
+            SetObjectField(pendulumStation, "pendulumHinge", hinge);
+            SetObjectField(pendulumStation, "pendulumAnchorPoint", pendulumAnchor);
+            SetObjectField(pendulumStation, "pendulumWeight", pendulumWeight);
+            // 重りの復帰位置（トレイ上の空オブジェクト）
+            var weightRestPoint = new GameObject("PendulumWeightRest");
+            weightRestPoint.transform.SetParent(bench.transform, false);
+            weightRestPoint.transform.localPosition = new Vector3(-0.55f, 0.92f, 0.25f);
+            weightRestPoint.transform.localRotation = Quaternion.identity;
+            SetObjectField(pendulumStation, "weightRestPoint", weightRestPoint.transform);
+            SetObjectField(pendulumStation, "pendulumLine", pendulumLine);
+            context.PendulumStation = pendulumStation;
+
+            // ---- 投てきターゲットリング（正面 +X 方向 3.5m / 中心高さ 1.8m） ----
+            var ringRoot = new GameObject("TargetRing");
+            ringRoot.transform.SetParent(stationRoot.transform, false);
+            ringRoot.transform.localPosition = new Vector3(
+                TargetThrowStation.TargetDistanceMeters, TargetThrowStation.TargetHeightMeters, 0f);
+            ringRoot.transform.localRotation = Quaternion.identity;
+            LoadModelOrFallback("target_ring", SizeTargetRing, ringRoot.transform);
+
+            var ringTrigger = ringRoot.AddComponent<SphereCollider>();
+            ringTrigger.center = Vector3.zero;
+            ringTrigger.radius = k_TargetRingRadius;
+            ringTrigger.isTrigger = true;
+            context.TargetRingTransform = ringRoot.transform;
+
+            // ---- 投てきボール（軌跡付き） ----
+            Vector3 throwBallRest = bench.transform.TransformPoint(new Vector3(-0.30f, 0.92f, 0.30f));
+            XRGrabInteractable throwBallGrab;
+            Rigidbody throwBall = CreateGravityBall("ThrowBall", throwBallRest, 0.07f,
+                s_Materials.Rubber, fieldManager, out throwBallGrab);
+            AddFeedbackHooks(throwBall.gameObject, SurfaceMaterialType.Rubber);
+
+            var trail = throwBall.gameObject.AddComponent<TrailRenderer>();
+            trail.time = 1.2f;
+            trail.startWidth = 0.02f;
+            trail.endWidth = 0.002f;
+            trail.numCapVertices = 2;
+            trail.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            trail.sharedMaterial = s_Materials.TargetRing;
+
+            // 投てきトレイのソケット（装着判定を確実にするため任意フィールドも配線する）
+            var traySocketObject = new GameObject("ThrowBallTraySocket");
+            traySocketObject.transform.SetParent(stationRoot.transform, false);
+            traySocketObject.transform.position = throwBallRest;
+            traySocketObject.transform.rotation = bench.transform.rotation;
+            AddSocketCollider(traySocketObject, new Vector3(0.14f, 0.14f, 0.14f));
+            var traySocket = traySocketObject.AddComponent<XRSocketInteractor>();
+            traySocket.attachTransform = CreateAttachTransform(traySocketObject.transform).transform;
+
+            var throwStation = ringRoot.AddComponent<TargetThrowStation>();
+            SetObjectField(throwStation, "gravityFieldManager", fieldManager);
+            SetObjectField(throwStation, "throwBall", throwBall);
+            SetObjectField(throwStation, "ballTrayPoint", traySocketObject.transform);
+            SetObjectField(throwStation, "traySocket", traySocket);
+            SetObjectField(throwStation, "ballTrail", trail);
+            context.ThrowStation = throwStation;
+
+            // ---- ジャンプ人形（任意課題。ボタンで垂直初速を与える） ----
+            var springDollObject = new GameObject("SpringDoll");
+            springDollObject.transform.SetParent(bench.transform, false);
+            springDollObject.transform.localPosition = new Vector3(0.35f, 0.87f, 0.25f);
+            springDollObject.transform.localRotation = Quaternion.identity;
+            LoadModelOrFallback("spring_doll", SizeSpringDoll, springDollObject.transform);
+            var springDollBody = springDollObject.AddComponent<Rigidbody>();
+            springDollBody.useGravity = false;
+            springDollBody.mass = 0.05f;
+            var springDollCollider = springDollObject.AddComponent<CapsuleCollider>();
+            springDollCollider.height = SizeSpringDoll.y;
+            springDollCollider.radius = SizeSpringDoll.x * 0.5f;
+            springDollCollider.center = new Vector3(0f, SizeSpringDoll.y * 0.5f, 0f);
+            var springDollGravity = springDollObject.AddComponent<GravityAffectedBody>();
+            SetObjectField(springDollGravity, "gravityFieldManager", fieldManager);
+            context.SpringDoll = springDollBody;
+
+            // ---- 重力切替コンソール（ボタン + ホログラム枠） ----
+            var buttonRow = new GameObject("GravityConsole");
+            buttonRow.transform.SetParent(bench.transform, false);
+            buttonRow.transform.localPosition = Vector3.zero;
+            buttonRow.transform.localRotation = Quaternion.identity;
+
+            Transform consoleFrame = AddPart(buttonRow.transform, "GravityConsoleFrame", PrimitiveType.Cube,
+                new Vector3(-0.10f, 0.92f, 0.06f), new Vector3(1.55f, 0.05f, 0.02f),
+                s_Materials.AccentCyan, false, null).transform;
+            context.GravityConsoleFrame = consoleFrame.GetComponent<Renderer>();
+
+            var earthButton = CreateStationButton(buttonRow.transform, "Btn_Gravity_Earth",
+                new Vector3(-0.62f, 0.87f, 0.30f), StationButtonBinder.StationCommand.GravityEarth);
+            var marsButton = CreateStationButton(buttonRow.transform, "Btn_Gravity_Mars",
+                new Vector3(-0.44f, 0.87f, 0.30f), StationButtonBinder.StationCommand.GravityMars);
+            var moonButton = CreateStationButton(buttonRow.transform, "Btn_Gravity_Moon",
+                new Vector3(-0.26f, 0.87f, 0.30f), StationButtonBinder.StationCommand.GravityMoon);
+            var dropButton = CreateStationButton(buttonRow.transform, "Btn_Drop",
+                new Vector3(0.08f, 0.87f, 0.30f), StationButtonBinder.StationCommand.DropBall);
+            var swingButton = CreateStationButton(buttonRow.transform, "Btn_SwingStart",
+                new Vector3(0.26f, 0.87f, 0.30f), StationButtonBinder.StationCommand.StartSwing);
+            var recallButton = CreateStationButton(buttonRow.transform, "Btn_RecallBall",
+                new Vector3(0.44f, 0.87f, 0.30f), StationButtonBinder.StationCommand.RecallBall);
+            var dollButton = CreateStationButton(buttonRow.transform, "Btn_SpringDollJump",
+                new Vector3(0.62f, 0.87f, 0.30f), StationButtonBinder.StationCommand.SpringDollJump);
+
+            // ---- ミッションコントローラ（MissionManager への登録は Start で自己登録する） ----
+            var gravityController = stationRoot.AddComponent<GravityMissionController>();
+            SetObjectField(gravityController, "gravityFieldManager", fieldManager);
+            SetObjectField(gravityController, "dropStation", dropStation);
+            SetObjectField(gravityController, "pendulumStation", pendulumStation);
+            SetObjectField(gravityController, "throwStation", throwStation);
+            SetObjectField(gravityController, "springDoll", springDollBody);
+            context.GravityController = gravityController;
+
+            // 短文ガイド UI（フレーム直上）
+            context.GravityPrompt = CreatePromptUI(frame.transform, "GravityStation_Prompt",
+                k_TargetGravityStation, new Vector3(0f, SizeGravityFrame.y + 0.15f, 0f), context.XrCamera);
+            SetObjectField(gravityController, "promptUI", context.GravityPrompt);
+
+            // ボタン配線（StationButtonBinder が OnPressed を購読する）
+            BindStationButton(earthButton, StationButtonBinder.StationCommand.GravityEarth,
+                fieldManager, dropStation, pendulumStation, throwStation, gravityController);
+            BindStationButton(marsButton, StationButtonBinder.StationCommand.GravityMars,
+                fieldManager, dropStation, pendulumStation, throwStation, gravityController);
+            BindStationButton(moonButton, StationButtonBinder.StationCommand.GravityMoon,
+                fieldManager, dropStation, pendulumStation, throwStation, gravityController);
+            BindStationButton(dropButton, StationButtonBinder.StationCommand.DropBall,
+                fieldManager, dropStation, pendulumStation, throwStation, gravityController);
+            BindStationButton(swingButton, StationButtonBinder.StationCommand.StartSwing,
+                fieldManager, dropStation, pendulumStation, throwStation, gravityController);
+            BindStationButton(recallButton, StationButtonBinder.StationCommand.RecallBall,
+                fieldManager, dropStation, pendulumStation, throwStation, gravityController);
+            BindStationButton(dollButton, StationButtonBinder.StationCommand.SpringDollJump,
+                fieldManager, dropStation, pendulumStation, throwStation, gravityController);
+
+            Debug.Log("[SceneBuilder] GravityStation を構築しました（フレーム / 落下 / 振り子 / ターゲット / ボタン 7 個）");
+        }
+
+        // =====================================================================
+        // W6 追加: 化学ステーション（計画 §3.3）
+        // =====================================================================
+
+        static void BuildChemicalStation(BuildContext context)
+        {
+            var stationRoot = new GameObject(k_TargetChemicalStation);
+            stationRoot.transform.SetParent(null);
+            stationRoot.transform.position = ChemicalStationPosition;
+            stationRoot.transform.rotation = Quaternion.Euler(0f, k_StationYaw, 0f);
+            context.ChemicalStationRoot = stationRoot.transform;
+
+            // 実験台（§3.3: 既存 lab_workbench を流用）
+            var bench = new GameObject("ChemicalWorkbench");
+            bench.transform.SetParent(stationRoot.transform, false);
+            bench.transform.localPosition = Vector3.zero;
+            bench.transform.localRotation = Quaternion.identity;
+            LoadModelOrFallback("lab_workbench", SizeLabWorkbench, bench.transform);
+            context.ChemicalWorkbench = bench.transform;
+
+            // ---- ドラフトチャンバー ----
+            var chamber = new GameObject("DraftChamber");
+            chamber.transform.SetParent(bench.transform, false);
+            chamber.transform.localPosition = new Vector3(0.15f, k_WorkbenchTopY, 0f);
+            chamber.transform.localRotation = Quaternion.identity;
+            LoadModelOrFallback("draft_chamber", SizeDraftChamber, chamber.transform);
+
+            Transform shutter = EnsureNamedChild(chamber.transform, DraftChamberController.ShutterObjectName,
+                new Vector3(0f, SizeDraftChamber.y * 0.26f, SizeDraftChamber.z * 0.5f));
+
+            // ---- 警告回転灯（シリンダー + ドーム + 赤 PointLight） ----
+            var lampRoot = new GameObject("WarningLamp");
+            lampRoot.transform.SetParent(chamber.transform, false);
+            lampRoot.transform.localPosition = new Vector3(0f, 0.58f, 0f);
+            lampRoot.transform.localRotation = Quaternion.identity;
+            AddPart(lampRoot.transform, "LampBody", PrimitiveType.Cylinder,
+                new Vector3(0f, 0.03f, 0f), new Vector3(0.08f, 0.06f, 0.08f), s_Materials.MetalCap, false, null);
+            GameObject lampDome = AddPart(lampRoot.transform, "LampDome", PrimitiveType.Sphere,
+                new Vector3(0f, 0.08f, 0f), new Vector3(0.075f, 0.075f, 0.075f), s_Materials.TargetRing, false, null);
+
+            var warningLightObject = new GameObject("WarningLampLight");
+            warningLightObject.transform.SetParent(lampRoot.transform, false);
+            warningLightObject.transform.localPosition = new Vector3(0f, 0.08f, 0f);
+            var warningLight = warningLightObject.AddComponent<Light>();
+            warningLight.type = LightType.Point;
+            warningLight.color = new Color(1f, 0.12f, 0.10f, 1f);
+            warningLight.intensity = 0f;
+            warningLight.range = 2.5f;
+
+            // 安全ランプ（緑。組 3 の安全反応時に点灯）
+            var safeLightObject = new GameObject("SafeLampLight");
+            safeLightObject.transform.SetParent(chamber.transform, false);
+            safeLightObject.transform.localPosition = new Vector3(0f, 0.30f, SizeDraftChamber.z * 0.5f);
+            var safeLight = safeLightObject.AddComponent<Light>();
+            safeLight.type = LightType.Point;
+            safeLight.color = new Color(0.25f, 0.95f, 0.45f, 1f);
+            safeLight.intensity = 0f;
+            safeLight.range = 1.5f;
+
+            // ---- 反応ビーカー（チャンバー中央に固定） ----
+            var beakerRoot = new GameObject("ReactionBeaker");
+            beakerRoot.transform.SetParent(chamber.transform, false);
+            beakerRoot.transform.localPosition = new Vector3(0f, 0.02f, 0f);
+            beakerRoot.transform.localRotation = Quaternion.identity;
+            LoadModelOrFallback("receiving_beaker", SizeReactionBeaker, beakerRoot.transform);
+
+            var beakerContainer = beakerRoot.AddComponent<WaterContainerState>();
+            beakerContainer.SetState(0f, 0f);
+
+            var beakerCollider = beakerRoot.AddComponent<SphereCollider>();
+            beakerCollider.center = new Vector3(0f, SizeReactionBeaker.y * 0.9f, 0f);
+            beakerCollider.radius = SizeReactionBeaker.x * 0.55f;
+            beakerCollider.isTrigger = true;
+
+            var beakerReceiver = beakerRoot.AddComponent<WaterReceiver>();
+            SetObjectField(beakerReceiver, "targetContainer", beakerContainer);
+
+            var reactionBeaker = beakerRoot.AddComponent<ReactionBeaker>();
+            SetObjectField(reactionBeaker, "reactionTable", s_ReactionTable);
+            SetObjectField(reactionBeaker, "waterReceiver", beakerReceiver);
+            SetObjectField(reactionBeaker, "containerState", beakerContainer);
+            context.ReactionBeakerObject = reactionBeaker;
+
+            EnsureNamedChild(beakerRoot.transform, "BeakerMouth", new Vector3(0f, SizeReactionBeaker.y, 0f));
+
+            // ---- 薬品ボトル 5 本（棚に並べる） ----
+            // 薬品棚はドラフトチャンバーの左手前（チャンバーの占有領域 x -0.30〜0.60 / z -0.30〜0.30 の外）へ置く
+            var shelf = new GameObject("ChemicalShelf");
+            shelf.transform.SetParent(bench.transform, false);
+            shelf.transform.localPosition = new Vector3(-0.60f, k_WorkbenchTopY, -0.22f);
+            shelf.transform.localRotation = Quaternion.identity;
+            AddPart(shelf.transform, "ShelfBoard", PrimitiveType.Cube,
+                new Vector3(0f, 0f, 0f), new Vector3(0.62f, 0.02f, 0.24f), s_Materials.MetalStand, true, null);
+            AddPart(shelf.transform, "ShelfRiser", PrimitiveType.Cube,
+                new Vector3(0f, -0.06f, -0.10f), new Vector3(0.60f, 0.12f, 0.02f), s_Materials.MetalDark, false, null);
+
+            for (int i = 0; i < k_ChemicalBottleTypes.Length; i++)
+            {
+                CreateChemicalBottle(shelf.transform, k_ChemicalBottleObjectNames[i], k_ChemicalBottleTypes[i],
+                    new Vector3(-0.24f + 0.12f * i, 0.012f, 0f));
+            }
+
+            // ---- 作業トレイのソケット 5 個（Gathering 判定に使う） ----
+            var trayRoot = new GameObject("TraySockets");
+            trayRoot.transform.SetParent(bench.transform, false);
+            trayRoot.transform.localPosition = new Vector3(0.15f, k_WorkbenchTopY, 0.36f);
+            trayRoot.transform.localRotation = Quaternion.identity;
+            AddPart(trayRoot.transform, "TrayBoard", PrimitiveType.Cube,
+                new Vector3(0f, 0f, 0f), new Vector3(0.72f, 0.02f, 0.16f), s_Materials.MetalStand, true, null);
+
+            var traySockets = new XRSocketInteractor[k_ChemicalBottleTypes.Length];
+            for (int i = 0; i < traySockets.Length; i++)
+            {
+                var socketObject = new GameObject("TraySocket_" + (i + 1));
+                socketObject.transform.SetParent(trayRoot.transform, false);
+                socketObject.transform.localPosition = new Vector3(-0.28f + 0.14f * i, 0.02f, 0f);
+                socketObject.transform.localRotation = Quaternion.identity;
+                AddSocketCollider(socketObject, new Vector3(0.10f, 0.20f, 0.10f));
+                var socket = socketObject.AddComponent<XRSocketInteractor>();
+                socket.attachTransform = CreateAttachTransform(socketObject.transform).transform;
+                traySockets[i] = socket;
+            }
+
+            context.TraySockets = traySockets;
+
+            // ---- 強制排気＆洗浄ボタン ----
+            PressableVRButton exhaustButton = CreateStationButton(bench.transform, "Btn_ExhaustWash",
+                new Vector3(0.72f, k_WorkbenchTopY + 0.02f, 0.30f), StationButtonBinder.StationCommand.None);
+            context.ExhaustButton = exhaustButton;
+
+            // ---- ドラフトチャンバーコントローラ ----
+            var draftChamber = stationRoot.AddComponent<DraftChamberController>();
+            SetObjectField(draftChamber, "reactionBeaker", reactionBeaker);
+            SetObjectField(draftChamber, "exhaustButton", exhaustButton);
+            SetObjectField(draftChamber, "shutter", shutter);
+            SetObjectField(draftChamber, "warningLampRotator", lampRoot.transform);
+            SetObjectField(draftChamber, "warningLampLight", warningLight);
+            SetObjectField(draftChamber, "warningLampRenderer", lampDome.GetComponent<Renderer>());
+            SetObjectField(draftChamber, "safeLampLight", safeLight);
+            context.DraftChamber = draftChamber;
+            context.ShutterTransform = shutter;
+
+            // ---- ミッションコントローラ ----
+            var chemicalController = stationRoot.AddComponent<ChemicalMissionController>();
+            SetObjectField(chemicalController, "consoleUI", context.ConsoleUI);
+            SetObjectField(chemicalController, "draftChamber", draftChamber);
+            var socketObjects = new UnityEngine.Object[traySockets.Length];
+            for (int i = 0; i < traySockets.Length; i++) socketObjects[i] = traySockets[i];
+            SetObjectArrayField(chemicalController, "traySockets", socketObjects);
+            context.ChemicalController = chemicalController;
+
+            // 短文ガイド UI（チャンバー直上）
+            context.ChemicalPrompt = CreatePromptUI(chamber.transform, "ChemicalStation_Prompt",
+                k_TargetChemicalStation, new Vector3(0f, SizeDraftChamber.y + 0.15f, 0f), context.XrCamera);
+            SetObjectField(chemicalController, "promptUI", context.ChemicalPrompt);
+
+            Debug.Log("[SceneBuilder] ChemicalStation を構築しました（ドラフトチャンバー / 薬品ボトル 5 本 / トレイソケット 5 個 / 排気ボタン）");
+        }
+
+        /// <summary>
+        /// 薬品ボトルを生成する（§3.3）。<see cref="PourableContainer"/> + <see cref="WaterContainerState"/> +
+        /// <see cref="ChemicalBottle"/> を既存 <see cref="CreateGrabbableContainer"/> と同じ構成で付与する。
+        /// </summary>
+        static ChemicalBottle CreateChemicalBottle(Transform parent, string objectName, ChemicalType chemicalType,
+            Vector3 localPosition)
+        {
+            var root = new GameObject(objectName);
+            root.transform.SetParent(parent, false);
+            root.transform.localPosition = localPosition;
+            root.transform.localRotation = Quaternion.identity;
+
+            LoadModelOrFallback("muddy_water_bottle", SizeChemicalBottle, root.transform);
+            EnsureBoxCollider(root, new Vector3(0f, SizeChemicalBottle.y * 0.5f, 0f), SizeChemicalBottle, false);
+
+            // ラベル面（ChemicalBottle が labelColor を _BaseColor へ反映する）
+            GameObject labelPart = AddPart(root.transform, "Label", PrimitiveType.Cube,
+                new Vector3(0f, 0.085f, 0f), new Vector3(0.078f, 0.05f, 0.078f), s_Materials.BaseBody, false, null);
+
+            var grab = root.AddComponent<XRGrabInteractable>();
+            Rigidbody body = root.GetComponent<Rigidbody>();
+            if (body == null) body = root.AddComponent<Rigidbody>();
+            body.useGravity = true;
+            body.mass = 0.10f;
+            body.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
+            body.interpolation = RigidbodyInterpolation.Interpolate;
+
+            var container = root.AddComponent<WaterContainerState>();
+            container.waterAmount = 1.0f;
+            container.turbidity = 0.0f;
+
+            var pourable = root.AddComponent<PourableContainer>();
+            Transform pourOrigin = EnsureNamedChild(root.transform, "PourOrigin", new Vector3(0f, 0.24f, 0f));
+            SetObjectField(pourable, "pourOrigin", pourOrigin);
+
+            var receiverObject = new GameObject("WaterReceiver");
+            receiverObject.transform.SetParent(root.transform, false);
+            receiverObject.transform.localPosition = new Vector3(0f, SizeChemicalBottle.y * 0.98f, 0f);
+            var receiverCollider = receiverObject.AddComponent<SphereCollider>();
+            receiverCollider.radius = SizeChemicalBottle.x * 0.4f;
+            receiverCollider.isTrigger = true;
+            var receiver = receiverObject.AddComponent<WaterReceiver>();
+            SetObjectField(receiver, "targetContainer", container);
+
+            ParticleSystem pourParticles = CreateParticles(root.transform, "PourParticles",
+                new Vector3(0f, 0.24f, 0f), s_Materials.LiquidWater,
+                0.008f, 0.10f, 0.4f, 18f, ChemicalPresets.GetLabelColor(chemicalType));
+            SetObjectField(pourable, "pourParticles", pourParticles);
+
+            var chemicalBottle = root.AddComponent<ChemicalBottle>();
+            SetIntField(chemicalBottle, "chemicalType", (int)chemicalType);
+            SetColorField(chemicalBottle, "labelColor", ChemicalPresets.GetLabelColor(chemicalType));
+            SetColorField(chemicalBottle, "liquidColor", ChemicalPresets.GetLabelColor(chemicalType));
+            SetObjectField(chemicalBottle, "pourableContainer", pourable);
+            SetObjectField(chemicalBottle, "labelRenderer", labelPart.GetComponent<Renderer>());
+
+            var resettable = root.AddComponent<ResettableObject>();
+            SetObjectField(resettable, "grabInteractable", grab);
+            SetObjectField(resettable, "waterContainerState", container);
+
+            AddFeedbackHooks(root, SurfaceMaterialType.Glass);
+            return chemicalBottle;
+        }
+
+        // =====================================================================
+        // W6 追加: VFX 6 種のシーン配置（計画 §3.5。C-3 対応）
+        // =====================================================================
+
+        static void BuildVfxObjects(BuildContext context)
+        {
+            var vfxRoot = new GameObject("VfxRoot");
+            vfxRoot.transform.SetParent(null);
+            vfxRoot.transform.position = Vector3.zero;
+            vfxRoot.transform.rotation = Quaternion.identity;
+            context.VfxRoot = vfxRoot.transform;
+
+            // ---- 注水流（M1 ろ過筒上部 / M3 反応ビーカー上方） ----
+            context.PourStreamFiltration = CreateEffectObject<PourStreamEffect>("Vfx_PourStream_Filtration",
+                context.FiltrationTransform, new Vector3(0f, k_FilterTopReceiverY + 0.05f, 0f));
+            SetObjectField(context.PourStreamFiltration, "dropletTexture", LoadEffectTexture("droplet"));
+
+            context.PourStreamBeaker = CreateEffectObject<PourStreamEffect>("Vfx_PourStream_Beaker",
+                context.ReactionBeakerObject.transform, new Vector3(0f, SizeReactionBeaker.y + 0.04f, 0f));
+            SetObjectField(context.PourStreamBeaker, "dropletTexture", LoadEffectTexture("droplet"));
+
+            // ---- 着水・飛沫（ろ過滴下口 / 蒸留出口 / 反応ビーカー） ----
+            context.SplashFiltration = CreateEffectObject<SplashEffect>("Vfx_Splash_Filtration",
+                context.FiltrationTransform, new Vector3(0f, k_FilterNozzleY, 0f));
+            SetObjectField(context.SplashFiltration, "dropletTexture", LoadEffectTexture("droplet"));
+            SetObjectField(context.SplashFiltration, "ringTexture", LoadEffectTexture("ring"));
+
+            context.SplashDistillation = CreateEffectObject<SplashEffect>("Vfx_Splash_Distillation",
+                context.DistillationTransform, CondenserOutletLocal);
+            SetObjectField(context.SplashDistillation, "dropletTexture", LoadEffectTexture("droplet"));
+            SetObjectField(context.SplashDistillation, "ringTexture", LoadEffectTexture("ring"));
+
+            context.SplashBeaker = CreateEffectObject<SplashEffect>("Vfx_Splash_Beaker",
+                context.ReactionBeakerObject.transform, new Vector3(0f, SizeReactionBeaker.y * 0.8f, 0f));
+            SetObjectField(context.SplashBeaker, "dropletTexture", LoadEffectTexture("droplet"));
+            SetObjectField(context.SplashBeaker, "ringTexture", LoadEffectTexture("ring"));
+
+            // ---- 泡（蒸留フラスコ / 反応ビーカー） ----
+            context.BubbleFlask = CreateEffectObject<BubbleEffect>("Vfx_Bubble_Flask",
+                context.DistillationTransform, new Vector3(0f, 0.08f, 0f));
+            SetObjectField(context.BubbleFlask, "softCircleTexture", LoadEffectTexture("soft_circle"));
+
+            context.BubbleBeaker = CreateEffectObject<BubbleEffect>("Vfx_Bubble_Beaker",
+                context.ReactionBeakerObject.transform, new Vector3(0f, 0.04f, 0f));
+            SetObjectField(context.BubbleBeaker, "softCircleTexture", LoadEffectTexture("soft_circle"));
+
+            // ---- 蒸気（蒸留フラスコ / 反応ビーカー / 黄緑バリアント） ----
+            context.SteamFlask = CreateEffectObject<SteamEffect>("Vfx_Steam_Flask",
+                context.DistillationTransform, new Vector3(0f, 0.30f, 0f));
+            SetObjectField(context.SteamFlask, "steamPuffTexture", LoadEffectTexture("steam_puff"));
+
+            context.SteamBeaker = CreateEffectObject<SteamEffect>("Vfx_Steam_Beaker",
+                context.ReactionBeakerObject.transform, new Vector3(0f, SizeReactionBeaker.y, 0f));
+            SetObjectField(context.SteamBeaker, "steamPuffTexture", LoadEffectTexture("steam_puff"));
+
+            // 組 1（有毒ガス）用の黄緑バリアント。VFX クラスは変更せず色だけ差し替える（§3.5）。
+            context.SteamBeakerChlorine = CreateEffectObject<SteamEffect>("Vfx_Steam_Chlorine",
+                context.ReactionBeakerObject.transform, new Vector3(0f, SizeReactionBeaker.y, 0f));
+            SetObjectField(context.SteamBeakerChlorine, "steamPuffTexture", LoadEffectTexture("steam_puff"));
+            var chlorineColor = new Color(0.65f, 0.92f, 0.18f, 0.85f);
+            SetColorField(context.SteamBeakerChlorine, "normalSteamColor", chlorineColor);
+            SetColorField(context.SteamBeakerChlorine, "overheatSteamColor", chlorineColor);
+
+            // ---- 発熱グロー（加熱面 / 反応ビーカー底） ----
+            context.HeaterGlowPlate = CreateEffectObject<HeaterGlowEffect>("Vfx_HeaterGlow_Plate",
+                context.DistillationTransform, new Vector3(0f, 0.03f, 0f));
+            SetObjectField(context.HeaterGlowPlate, "emberTexture", LoadEffectTexture("spark"));
+
+            context.HeaterGlowBeaker = CreateEffectObject<HeaterGlowEffect>("Vfx_HeaterGlow_Beaker",
+                context.ReactionBeakerObject.transform, new Vector3(0f, 0.01f, 0f));
+            SetObjectField(context.HeaterGlowBeaker, "emberTexture", LoadEffectTexture("spark"));
+
+            // ---- 成功スパーク（純水完成 / ターゲット命中 / ミッション完了） ----
+            context.PureWaterSparkle = CreateEffectObject<SuccessSparkleEffect>("Vfx_Sparkle_PureWater",
+                context.BeakerDistillation.transform, new Vector3(0f, 0.16f, 0f));
+            SetObjectField(context.PureWaterSparkle, "sparkTexture", LoadEffectTexture("spark"));
+            SetObjectField(context.PureWaterSparkle, "ringTexture", LoadEffectTexture("ring"));
+
+            context.TargetRingSparkle = CreateEffectObject<SuccessSparkleEffect>("Vfx_Sparkle_TargetRing",
+                context.TargetRingTransform, Vector3.zero);
+            SetObjectField(context.TargetRingSparkle, "sparkTexture", LoadEffectTexture("spark"));
+            SetObjectField(context.TargetRingSparkle, "ringTexture", LoadEffectTexture("ring"));
+
+            context.CompletedSparkle = CreateEffectObject<SuccessSparkleEffect>("Vfx_Sparkle_Completed",
+                context.Console, new Vector3(0f, 1.95f, 0f));
+            SetObjectField(context.CompletedSparkle, "sparkTexture", LoadEffectTexture("spark"));
+            SetObjectField(context.CompletedSparkle, "ringTexture", LoadEffectTexture("ring"));
+
+            Debug.Log("[SceneBuilder] VFX 一式を配置しました（PourStream x2 / Splash x3 / Bubble x2 / Steam x3 / HeaterGlow x2 / Sparkle x3）");
+        }
+
+        // =====================================================================
+        // W6 追加: Feedback サービスの配置と結線（計画 §3.1 / §4.3）
+        // =====================================================================
+
+        static void BuildFeedbackServices(BuildContext context)
+        {
+            var servicesRoot = new GameObject("FeedbackServices");
+            servicesRoot.transform.SetParent(null);
+            servicesRoot.transform.position = Vector3.zero;
+            servicesRoot.transform.rotation = Quaternion.identity;
+
+            // ---- 音声再生層（Assets/Audio の WAV 全 20 種を割り当てる） ----
+            var audioService = servicesRoot.AddComponent<AudioPlaybackService>();
+            context.AudioService = audioService;
+
+            SetObjectField(audioService, "uiSelect", LoadAudioClip("ui_select"));
+            SetObjectField(audioService, "grab", LoadAudioClip("grab"));
+            SetObjectField(audioService, "socketSnap", LoadAudioClip("socket_snap"));
+            SetObjectField(audioService, "pourLoop", LoadAudioClip("pour_loop"));
+            SetObjectField(audioService, "splash", LoadAudioClip("splash"));
+            SetObjectField(audioService, "filterBubbling", LoadAudioClip("filter_bubbling"));
+            SetObjectField(audioService, "clogError", LoadAudioClip("clog_error"));
+            SetObjectField(audioService, "buttonClick", LoadAudioClip("button_click"));
+            SetObjectField(audioService, "heaterHum", LoadAudioClip("heater_hum"));
+            SetObjectField(audioService, "boiling", LoadAudioClip("boiling"));
+            SetObjectField(audioService, "steamHiss", LoadAudioClip("steam_hiss"));
+            SetObjectField(audioService, "successChime", LoadAudioClip("success_chime"));
+            SetObjectField(audioService, "missionComplete", LoadAudioClip("mission_complete"));
+            SetObjectField(audioService, "drink", LoadAudioClip("drink"));
+            SetObjectField(audioService, "reset", LoadAudioClip("reset"));
+            SetObjectField(audioService, "gravitySwitch", LoadAudioClip("gravity_switch"));
+            SetObjectField(audioService, "metalDrop", LoadAudioClip("metal_drop"));
+            SetObjectField(audioService, "ballBounce", LoadAudioClip("ball_bounce"));
+            SetObjectField(audioService, "alarmLoop", LoadAudioClip("alarm_loop"));
+            SetObjectField(audioService, "exhaustFan", LoadAudioClip("exhaust_fan"));
+
+            var hapticService = servicesRoot.AddComponent<HapticAudioFeedbackService>();
+            SetObjectField(hapticService, "audioService", audioService);
+            context.HapticAudioService = hapticService;
+
+            // ---- イベント → VFX 仲介ブリッジ ----
+            var bridge = servicesRoot.AddComponent<MissionVfxBridge>();
+            context.VfxBridge = bridge;
+
+            SetObjectField(bridge, "filtrationUnit", context.Filtration);
+            SetObjectField(bridge, "distillationUnit", context.Distillation);
+            SetObjectField(bridge, "heaterPlate", context.Heater);
+
+            var pourSources = UnityEngine.Object.FindObjectsByType<PourableContainer>(FindObjectsSortMode.None);
+            var pourSourceObjects = new UnityEngine.Object[pourSources.Length];
+            for (int i = 0; i < pourSources.Length; i++) pourSourceObjects[i] = pourSources[i];
+            SetObjectArrayField(bridge, "pourSources", pourSourceObjects);
+
+            SetObjectField(bridge, "throwStation", context.ThrowStation);
+            SetObjectField(bridge, "gravityFieldManager", context.GravityFieldManager);
+            SetObjectField(bridge, "gravityConsoleFrame", context.GravityConsoleFrame);
+            SetObjectField(bridge, "reactionBeaker", context.ReactionBeakerObject);
+            SetObjectField(bridge, "draftChamber", context.DraftChamber);
+            SetObjectField(bridge, "beakerShakeTarget", context.ReactionBeakerObject.transform);
+            SetObjectField(bridge, "missionManager", context.MissionManager);
+
+            SetObjectField(bridge, "pureWaterSparkle", context.PureWaterSparkle);
+            SetObjectField(bridge, "targetRingSparkle", context.TargetRingSparkle);
+            SetObjectField(bridge, "completedSparkle", context.CompletedSparkle);
+
+            SetObjectField(bridge, "pourStreamFiltration", context.PourStreamFiltration);
+            SetObjectField(bridge, "pourStreamBeaker", context.PourStreamBeaker);
+            SetObjectField(bridge, "splashFiltration", context.SplashFiltration);
+            SetObjectField(bridge, "splashDistillation", context.SplashDistillation);
+            SetObjectField(bridge, "splashBeaker", context.SplashBeaker);
+            SetObjectField(bridge, "bubbleFlask", context.BubbleFlask);
+            SetObjectField(bridge, "bubbleBeaker", context.BubbleBeaker);
+            SetObjectField(bridge, "steamFlask", context.SteamFlask);
+            SetObjectField(bridge, "steamBeaker", context.SteamBeaker);
+            SetObjectField(bridge, "steamBeakerChlorine", context.SteamBeakerChlorine);
+            SetObjectField(bridge, "heaterGlowPlate", context.HeaterGlowPlate);
+            SetObjectField(bridge, "heaterGlowBeaker", context.HeaterGlowBeaker);
+
+            // ---- 純水完成の褒め演出（設計 3-3） ----
+            var celebration = servicesRoot.AddComponent<PureWaterCelebrationSequence>();
+            SetObjectField(celebration, "distillationUnit", context.Distillation);
+            SetObjectField(celebration, "vfxBridge", bridge);
+            SetObjectField(celebration, "beakerTarget", context.BeakerDistillation.transform);
+            Transform liquidMesh = FindDescendant(context.BeakerDistillation.transform, LiquidMeshName);
+            if (liquidMesh != null) SetObjectField(celebration, "liquidRenderer", liquidMesh.GetComponent<Renderer>());
+            SetObjectField(celebration, "finalDropSplash", context.SplashDistillation);
+            SetObjectField(celebration, "sparkle", context.PureWaterSparkle);
+            SetObjectField(celebration, "heaterGlowEffect", context.HeaterGlowPlate);
+            SetObjectField(celebration, "bubbleEffect", context.BubbleFlask);
+            SetObjectField(celebration, "steamEffect", context.SteamFlask);
+
+            var celebrationLightObject = new GameObject("CelebrationLight");
+            celebrationLightObject.transform.SetParent(context.BeakerDistillation.transform, false);
+            celebrationLightObject.transform.localPosition = new Vector3(0f, 0.20f, 0f);
+            var celebrationLight = celebrationLightObject.AddComponent<Light>();
+            celebrationLight.type = LightType.Point;
+            celebrationLight.color = new Color(0.55f, 0.95f, 1f, 1f);
+            celebrationLight.intensity = 0f;
+            celebrationLight.range = 1.6f;
+            SetObjectField(celebration, "celebrationLight", celebrationLight);
+
+            Transform labelRoot;
+            TMP_Text labelText = CreateWorldLabel(context.BeakerDistillation.transform, "PureWaterLabel",
+                new Vector3(0f, 0.34f, 0f), PureWaterCelebrationSequence.DefaultLabelText, true, out labelRoot);
+            SetObjectField(celebration, "hologramLabelRoot", labelRoot);
+            SetObjectField(celebration, "hologramLabelText", labelText);
+
+            // ---- 任意ボーナス：純水の飲水アクション（設計 3-3 末尾） ----
+            var drinkable = context.BeakerDistillation.gameObject.AddComponent<DrinkableWaterInteractable>();
+            SetObjectField(drinkable, "grabInteractable", context.BeakerDistillation.GetComponent<XRGrabInteractable>());
+            Transform beakerMouth = EnsureNamedChild(context.BeakerDistillation.transform, "BeakerMouth",
+                new Vector3(0f, SizeReceivingBeaker.y, 0f));
+            SetObjectField(drinkable, "beakerMouth", beakerMouth);
+            SetObjectField(drinkable, "container", context.BeakerDistillation);
+            if (context.XrCamera != null) SetObjectField(drinkable, "targetCamera", context.XrCamera);
+            SetObjectField(drinkable, "missionManager", context.MissionManager);
+
+            Transform badgeRoot;
+            TMP_Text badgeText = CreateWorldLabel(context.BeakerDistillation.transform, "DrinkBonusBadge",
+                new Vector3(0f, 0.46f, 0f), DrinkableWaterInteractable.BonusBadgeText, false, out badgeRoot);
+            SetObjectField(drinkable, "bonusBadgeRoot", badgeRoot.gameObject);
+            SetObjectField(drinkable, "bonusBadgeText", badgeText);
+
+            var badgeLightObject = new GameObject("BadgeLight");
+            badgeLightObject.transform.SetParent(context.BeakerDistillation.transform, false);
+            badgeLightObject.transform.localPosition = new Vector3(0f, 0.30f, 0f);
+            var badgeLight = badgeLightObject.AddComponent<Light>();
+            badgeLight.type = LightType.Point;
+            badgeLight.color = new Color(1f, 0.92f, 0.45f, 1f);
+            badgeLight.intensity = 0f;
+            badgeLight.range = 1.2f;
+            SetObjectField(drinkable, "badgeLight", badgeLight);
+
+            // ---- 既存インタラクティブへのハプティクス・SE 結線（W6-08） ----
+            AddFeedbackHooks(context.Filtration.gameObject, SurfaceMaterialType.Glass);
+            AddFeedbackHooks(context.Distillation.gameObject, SurfaceMaterialType.Metal);
+            AddFeedbackHooks(context.Heater.gameObject, SurfaceMaterialType.Metal);
+            AddFeedbackHooks(context.BottleGrab.gameObject, SurfaceMaterialType.Plastic);
+            AddFeedbackHooks(context.BeakerFiltration.gameObject, SurfaceMaterialType.Glass);
+            AddFeedbackHooks(context.BeakerDistillation.gameObject, SurfaceMaterialType.Glass);
+            AddFeedbackHooks(context.Flask.gameObject, SurfaceMaterialType.Glass);
+
+            Debug.Log("[SceneBuilder] FeedbackServices を構築しました（AudioClip 20 種 / ハプティクス / VFX ブリッジ / 純水演出 / 飲水ボーナス）");
+        }
+
+        // =====================================================================
+        // W6 追加: ステーション共通ヘルパー
+        // =====================================================================
+
+        /// <summary>指定名の子 Transform を探し、無ければ生成して返す（FBX の必須子オブジェクト契約用）。</summary>
+        static Transform EnsureNamedChild(Transform parent, string childName, Vector3 localPosition)
+        {
+            Transform found = FindDescendant(parent, childName);
+            if (found != null) return found;
+
+            var child = new GameObject(childName);
+            child.transform.SetParent(parent, false);
+            child.transform.localPosition = localPosition;
+            child.transform.localRotation = Quaternion.identity;
+            return child.transform;
+        }
+
+        static void AddSocketCollider(GameObject target, Vector3 size)
+        {
+            var box = target.GetComponent<BoxCollider>();
+            if (box == null) box = target.AddComponent<BoxCollider>();
+            box.center = Vector3.zero;
+            box.size = size;
+            box.isTrigger = true;
+        }
+
+        static GameObject CreateAttachTransform(Transform parent)
+        {
+            var attach = new GameObject("AttachTransform");
+            attach.transform.SetParent(parent, false);
+            attach.transform.localPosition = Vector3.zero;
+            attach.transform.localRotation = Quaternion.identity;
+            return attach;
+        }
+
+        /// <summary>
+        /// 重力の影響を受ける球体オブジェクト（鉄球 / 重り / 投てきボール）を生成する。
+        /// </summary>
+        static Rigidbody CreateGravityBall(string objectName, Vector3 worldPosition, float diameter,
+            Material material, GravityFieldManager fieldManager, out XRGrabInteractable grab)
+        {
+            var root = new GameObject(objectName);
+            root.transform.SetParent(null);
+            root.transform.position = worldPosition;
+            root.transform.rotation = Quaternion.identity;
+
+            AddPart(root.transform, "BallMesh", PrimitiveType.Sphere, Vector3.zero,
+                new Vector3(diameter, diameter, diameter), material, false, null);
+
+            var collider = root.AddComponent<SphereCollider>();
+            collider.radius = diameter * 0.5f;
+            collider.center = Vector3.zero;
+
+            grab = root.AddComponent<XRGrabInteractable>();
+
+            // XRGrabInteractable は RequireComponent(Rigidbody) を持つため、この時点で Rigidbody は既に付与されている。
+            // ここで AddComponent<Rigidbody>() を呼ぶと重複追加になり null が返るため、既存を取得してから無い場合のみ追加する。
+            Rigidbody body = root.GetComponent<Rigidbody>();
+            if (body == null) body = root.AddComponent<Rigidbody>();
+            body.mass = 0.2f;
+            body.useGravity = false;
+            body.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
+            body.interpolation = RigidbodyInterpolation.Interpolate;
+
+            var gravityBody = root.AddComponent<GravityAffectedBody>();
+            SetObjectField(gravityBody, "gravityFieldManager", fieldManager);
+
+            var resettable = root.AddComponent<ResettableObject>();
+            SetObjectField(resettable, "grabInteractable", grab);
+
+            return body;
+        }
+
+        /// <summary>
+        /// 物理ボタン（Cube 本体 + 子 ButtonMesh + XRSimpleInteractable + PressableVRButton）を生成する。
+        /// </summary>
+        static PressableVRButton CreateStationButton(Transform parent, string objectName, Vector3 localPosition,
+            StationButtonBinder.StationCommand command)
+        {
+            var buttonObject = new GameObject(objectName);
+            buttonObject.transform.SetParent(parent, false);
+            buttonObject.transform.localPosition = localPosition;
+            buttonObject.transform.localRotation = Quaternion.identity;
+
+            GameObject mesh = AddPart(buttonObject.transform, "ButtonMesh", PrimitiveType.Cube,
+                new Vector3(0f, 0.008f, 0f), new Vector3(0.12f, 0.016f, 0.12f), s_Materials.ButtonPower, false, null);
+            EnsureBoxCollider(buttonObject, new Vector3(0f, 0.008f, 0f), new Vector3(0.12f, 0.016f, 0.12f), false);
+
+            var interactable = buttonObject.AddComponent<XRSimpleInteractable>();
+            var pressable = buttonObject.AddComponent<PressableVRButton>();
+            SetObjectField(pressable, "simpleInteractable", interactable);
+            SetObjectField(pressable, "buttonRenderer", mesh.GetComponent<Renderer>());
+            SetObjectField(pressable, "buttonVisual", mesh.transform);
+
+            var binder = buttonObject.AddComponent<StationButtonBinder>();
+            SetIntField(binder, "command", (int)command);
+            SetObjectField(binder, "button", pressable);
+
+            AddFeedbackHooks(buttonObject, SurfaceMaterialType.Plastic);
+            return pressable;
+        }
+
+        static void BindStationButton(PressableVRButton button, StationButtonBinder.StationCommand command,
+            GravityFieldManager fieldManager, DropExperimentStation dropStation,
+            PendulumExperimentStation pendulumStation, TargetThrowStation throwStation,
+            GravityMissionController gravityController)
+        {
+            if (button == null) return;
+
+            var binder = button.GetComponent<StationButtonBinder>();
+            if (binder == null) binder = button.gameObject.AddComponent<StationButtonBinder>();
+
+            SetIntField(binder, "command", (int)command);
+            SetObjectField(binder, "button", button);
+            SetObjectField(binder, "gravityFieldManager", fieldManager);
+            SetObjectField(binder, "dropStation", dropStation);
+            SetObjectField(binder, "pendulumStation", pendulumStation);
+            SetObjectField(binder, "throwStation", throwStation);
+            SetObjectField(binder, "gravityController", gravityController);
+        }
+
+        /// <summary>
+        /// Effects シーン配置用の空 GameObject + コンポーネントを生成する（§3.5。prefab 化しない）。
+        /// </summary>
+        static T CreateEffectObject<T>(string objectName, Transform parent, Vector3 localPosition)
+            where T : Component
+        {
+            var effectObject = new GameObject(objectName);
+            effectObject.transform.SetParent(parent, false);
+            effectObject.transform.localPosition = localPosition;
+            effectObject.transform.localRotation = Quaternion.identity;
+            effectObject.transform.localScale = Vector3.one;
+            return effectObject.AddComponent<T>();
+        }
+
+        static void AddFeedbackHooks(GameObject target, SurfaceMaterialType material)
+        {
+            if (target == null) return;
+
+            var hooks = target.GetComponent<MissionFeedbackHooks>();
+            if (hooks == null) hooks = target.AddComponent<MissionFeedbackHooks>();
+            SetIntField(hooks, "surfaceMaterial", (int)material);
+        }
+
+        static Texture2D LoadEffectTexture(string fileName)
+        {
+            string path = k_EffectTextureFolder + "/" + fileName + ".png";
+            var texture = AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+            if (texture == null)
+            {
+                Debug.LogWarning("[SceneBuilder] VFX テクスチャが見つかりません（手続き生成のフォールバックを使用）: " + path);
+            }
+
+            return texture;
+        }
+
+        static AudioClip LoadAudioClip(string fileName)
+        {
+            string path = k_AudioFolder + "/" + fileName + ".wav";
+            var clip = AssetDatabase.LoadAssetAtPath<AudioClip>(path);
+            if (clip == null)
+            {
+                Debug.LogWarning("[SceneBuilder] 効果音が見つかりません: " + path);
+            }
+
+            return clip;
+        }
+
+        /// <summary>
+        /// World Space の簡易テキストラベルを生成する（純水完成ラベル / 飲水バッジ用）。
+        /// 返す <paramref name="labelRoot"/> は等倍スケール（1.0）のホルダーで、
+        /// 演出側が localScale を 0→1 へ動かせるようにする。実際の Canvas はその子で 0.001 倍。
+        /// </summary>
+        /// <param name="startVisible">true なら表示状態（スケール 0）、false なら非表示で生成する。</param>
+        static TMP_Text CreateWorldLabel(Transform parent, string objectName, Vector3 localPosition,
+            string text, bool startVisible, out Transform labelRoot)
+        {
+            var holder = new GameObject(objectName);
+            holder.transform.SetParent(parent, false);
+            holder.transform.localPosition = localPosition;
+            holder.transform.localRotation = Quaternion.identity;
+            holder.transform.localScale = startVisible ? Vector3.zero : Vector3.one;
+            holder.SetActive(startVisible);
+
+            var canvasObject = new GameObject("Canvas", typeof(RectTransform), typeof(Canvas), typeof(CanvasGroup));
+            canvasObject.transform.SetParent(holder.transform, false);
+            canvasObject.transform.localPosition = Vector3.zero;
+            canvasObject.transform.localRotation = Quaternion.identity;
+            canvasObject.transform.localScale = new Vector3(k_UiCanvasScale, k_UiCanvasScale, k_UiCanvasScale);
+
+            var canvas = canvasObject.GetComponent<Canvas>();
+            canvas.renderMode = RenderMode.WorldSpace;
+
+            var canvasRect = canvasObject.GetComponent<RectTransform>();
+            canvasRect.sizeDelta = PromptCanvasSize;
+
+            Image background = CreateImage(canvasRect, "Background",
+                new Color(10f / 255f, 18f / 255f, 30f / 255f, 0.82f));
+            background.rectTransform.anchorMin = Vector2.zero;
+            background.rectTransform.anchorMax = Vector2.one;
+            background.rectTransform.offsetMin = Vector2.zero;
+            background.rectTransform.offsetMax = Vector2.zero;
+
+            TMP_Text label = CreateText(canvasRect, "Label", 34f, TextAlignmentOptions.Center,
+                Vector2.zero, Vector2.one, true);
+            label.text = text;
+
+            labelRoot = holder.transform;
+            return label;
+        }
+
+        // =====================================================================
         // ミッション進行の配線
         // =====================================================================
 
@@ -992,6 +1991,19 @@ namespace PlanetSurvival.EditorTools
                 var items = new UnityEngine.Object[context.FilterItems.Length];
                 for (int i = 0; i < context.FilterItems.Length; i++) items[i] = context.FilterItems[i];
                 SetObjectArrayField(controller, "filterLayerItems", items);
+            }
+
+            // ---- W6 追加（計画 §3.1）: M2 / M3 コントローラも同じ MissionManager へ結線する ----
+            // 各コントローラは Start で MissionManager.RegisterController(this) を自己実行する。
+            if (context.GravityController != null)
+            {
+                SetObjectField(context.GravityController, "missionManager", context.MissionManager);
+            }
+
+            if (context.ChemicalController != null)
+            {
+                SetObjectField(context.ChemicalController, "missionManager", context.MissionManager);
+                SetObjectField(context.ChemicalController, "consoleUI", context.ConsoleUI);
             }
         }
 
@@ -1241,6 +2253,18 @@ namespace PlanetSurvival.EditorTools
                 case "water_source_tank":
                     BuildWaterSourceTankFallback(root.transform, size);
                     break;
+                case "gravity_frame":
+                    BuildGravityFrameFallback(root.transform, size);
+                    break;
+                case "target_ring":
+                    BuildTargetRingFallback(root.transform, size);
+                    break;
+                case "draft_chamber":
+                    BuildDraftChamberFallback(root.transform, size);
+                    break;
+                case "spring_doll":
+                    BuildSpringDollFallback(root.transform, size);
+                    break;
                 default:
                     Debug.LogWarning("[SceneBuilder] フォールバック形状が未定義のアセットです: " + assetName);
                     AddPart(root.transform, "Body", PrimitiveType.Cube,
@@ -1483,6 +2507,113 @@ namespace PlanetSurvival.EditorTools
         }
 
         /// <summary>
+        /// 落下フレームのフォールバック（計画 §3.2）。高さ <c>size.y</c>（2.2m）の門型パイプ。
+        /// 落下ソケット（上部横梁中央）と振り子支点を兼ねる。必須子（DropSocketPoint /
+        /// PendulumAnchorPoint / PendulumArm）は呼び出し側が EnsureNamedChild で補う。
+        /// </summary>
+        static void BuildGravityFrameFallback(Transform root, Vector3 size)
+        {
+            const float postSize = 0.05f;
+
+            // 左右の支柱（床から横梁まで）
+            AddPart(root, "Post_Left", PrimitiveType.Cylinder,
+                new Vector3(-size.x * 0.5f, size.y * 0.5f, 0f),
+                new Vector3(postSize, size.y, postSize), s_Materials.MetalStand, false, null);
+            AddPart(root, "Post_Right", PrimitiveType.Cylinder,
+                new Vector3(size.x * 0.5f, size.y * 0.5f, 0f),
+                new Vector3(postSize, size.y, postSize), s_Materials.MetalStand, false, null);
+
+            // 上部横梁（落下ソケットと振り子支点の支持）
+            AddPart(root, "TopBeam", PrimitiveType.Cube,
+                new Vector3(0f, size.y - 0.05f, 0f),
+                new Vector3(size.x, 0.05f, size.z * 0.5f), s_Materials.MetalStand, false, null);
+
+            // 振り子支点用の張り出し梁（-Z 側 0.25m）
+            AddPart(root, "PendulumBeam", PrimitiveType.Cube,
+                new Vector3(0f, size.y - 0.10f, -0.25f),
+                new Vector3(0.06f, 0.04f, 0.50f), s_Materials.MetalStand, false, null);
+
+            // ベース（床置きの安定脚）
+            AddPart(root, "BasePlate", PrimitiveType.Cube,
+                new Vector3(0f, 0.01f, 0f),
+                new Vector3(size.x, 0.02f, size.z), s_Materials.MetalDark, true, null);
+        }
+
+        /// <summary>
+        /// ターゲットリングのフォールバック（計画 §3.2）。外径 0.9m のドーナツ代替として
+        /// 16 分割のリング片を Emission マテリアルで円環状に並べる（中心は投てき用に開ける）。
+        /// リングの面法線はローカル +X（投てき方向）に直交させる。
+        /// </summary>
+        static void BuildTargetRingFallback(Transform root, Vector3 size)
+        {
+            const int segmentCount = 16;
+            float radius = size.y * 0.5f;
+
+            for (int i = 0; i < segmentCount; i++)
+            {
+                float angle = (360f / segmentCount) * i * Mathf.Deg2Rad;
+                var localPosition = new Vector3(0f, Mathf.Cos(angle) * radius, Mathf.Sin(angle) * radius);
+                AddPart(root, "RingSegment_" + i, PrimitiveType.Cube, localPosition,
+                    new Vector3(0.05f, size.y * 0.18f, 0.05f), s_Materials.TargetRing, false,
+                    Quaternion.Euler(-angle * Mathf.Rad2Deg, 0f, 0f));
+            }
+
+            // 支柱（リング下部から床まで）
+            AddPart(root, "RingStand", PrimitiveType.Cylinder,
+                new Vector3(0f, -radius - 0.10f, 0f),
+                new Vector3(0.04f, 0.20f, 0.04f), s_Materials.MetalStand, false, null);
+        }
+
+        /// <summary>
+        /// ドラフトチャンバーのフォールバック（計画 §3.3）。底面＋背面＋左右フレーム＋
+        /// 前面アクリル（固定窓 + 可動シャッター <c>ChamberWindow_Shutter</c>）の 2 パーツ構成。
+        /// 上面は開放（プレイヤーが上から薬品を注げるようにするため）。
+        /// </summary>
+        static void BuildDraftChamberFallback(Transform root, Vector3 size)
+        {
+            float halfX = size.x * 0.5f;
+            float halfZ = size.z * 0.5f;
+
+            AddPart(root, "ChamberFloor", PrimitiveType.Cube,
+                new Vector3(0f, 0.01f, 0f), new Vector3(size.x, 0.02f, size.z), s_Materials.MetalDark, true, null);
+
+            AddPart(root, "ChamberBack", PrimitiveType.Cube,
+                new Vector3(0f, size.y * 0.5f, -halfZ),
+                new Vector3(size.x, size.y, 0.02f), s_Materials.MetalDark, false, null);
+
+            AddPart(root, "ChamberFrame_Left", PrimitiveType.Cube,
+                new Vector3(-halfX, size.y * 0.5f, halfZ),
+                new Vector3(0.03f, size.y, 0.03f), s_Materials.MetalStand, false, null);
+            AddPart(root, "ChamberFrame_Right", PrimitiveType.Cube,
+                new Vector3(halfX, size.y * 0.5f, halfZ),
+                new Vector3(0.03f, size.y, 0.03f), s_Materials.MetalStand, false, null);
+
+            // 固定窓（上半分）と可動シャッター（下半分）の 2 パーツ前面アクリル
+            AddPart(root, "ChamberWindow_Fixed", PrimitiveType.Cube,
+                new Vector3(0f, size.y * 0.72f, halfZ),
+                new Vector3(size.x * 0.96f, size.y * 0.44f, 0.012f), s_Materials.GlassClear, false, null);
+            AddPart(root, DraftChamberController.ShutterObjectName, PrimitiveType.Cube,
+                new Vector3(0f, size.y * 0.26f, halfZ),
+                new Vector3(size.x * 0.96f, size.y * 0.48f, 0.012f), s_Materials.GlassClear, false, null);
+        }
+
+        /// <summary>
+        /// ジャンプ人形のフォールバック（計画 §3.2 の任意課題）。カプセル＋球の簡易フィギュア。
+        /// </summary>
+        static void BuildSpringDollFallback(Transform root, Vector3 size)
+        {
+            AddPart(root, "Body", PrimitiveType.Capsule,
+                new Vector3(0f, size.y * 0.55f, 0f), new Vector3(size.x * 0.8f, size.y * 0.72f, size.x * 0.8f),
+                s_Materials.BaseBody, false, null);
+            AddPart(root, "Head", PrimitiveType.Sphere,
+                new Vector3(0f, size.y * 0.94f, 0f), new Vector3(size.x * 0.9f, size.x * 0.9f, size.x * 0.9f),
+                s_Materials.AccentCyan, false, null);
+            AddPart(root, "Base", PrimitiveType.Cylinder,
+                new Vector3(0f, size.y * 0.08f, 0f), new Vector3(size.x * 0.7f, size.y * 0.16f, size.x * 0.7f),
+                s_Materials.MetalStand, false, null);
+        }
+
+        /// <summary>
         /// 子オブジェクト LiquidMesh（Mat_Liquid_Water）を生成する。
         /// ピボットを液体底面に置き、localScale.y で液面を上下させる契約に従う。
         /// </summary>
@@ -1623,6 +2754,12 @@ namespace PlanetSurvival.EditorTools
             materials.PlanetRock = GetOrCreateMaterial(MatPlanetRock,
                 new Color(0.45f, 0.26f, 0.18f, 1f), 0.0f, 0.15f, null, false);
 
+            // W6 追加（計画 §3.2 / §3.3）: ターゲットリングの発光マテリアルと投てきボール用ゴム
+            materials.TargetRing = GetOrCreateMaterial(MatTargetRing,
+                new Color(0.95f, 0.55f, 0.12f, 1f), 0.30f, 0.65f, new Color(1.00f, 0.62f, 0.12f, 1f), false);
+            materials.Rubber = GetOrCreateMaterial(MatRubber,
+                new Color(0.18f, 0.18f, 0.20f, 1f), 0.0f, 0.25f, null, false);
+
             return materials;
         }
 
@@ -1750,37 +2887,106 @@ namespace PlanetSurvival.EditorTools
                                          "水に溶けた不純物を残して純粋な水だけを取り出せる。";
             EditorUtility.SetDirty(missionWater);
 
-            // ミッション 2 / 3 はデータ登録のみ（isImplemented = false）。
-            // ARCHITECTURE.md に本文の記述が無いため、表示用の「準備中」文言のみを設定する。
+            // ---- ミッション 2「重力体感実験」（W6 追加。§3.6 のとおり isImplemented = true へ切替） ----
+            // 文言は ADDITIONAL_DESIGN.md §1-2 の Briefing / Result / Explanation を転記する。
             MissionData missionGravity = GetOrCreateMissionAsset("Mission_02_GravityExperience");
             missionGravity.missionId = k_MissionGravity;
             missionGravity.displayOrder = 2;
-            missionGravity.isImplemented = false;
+            missionGravity.isImplemented = true;
             missionGravity.title = "重力体感実験";
-            missionGravity.summary = "このミッションは準備中です。";
-            missionGravity.objective = "準備中";
+            missionGravity.summary = "落下・振り子・投てきの3つの実験で、重力の違いを調べよう。";
+            missionGravity.objective = "未知の惑星で生き抜くため、重力による運動の違いを3つの実験で調べよう";
             missionGravity.accentColor = new Color(0.85f, 0.62f, 0.20f);
-            missionGravity.targetObjectIds = new string[0];
-            missionGravity.steps = new List<MissionStepData>();
-            missionGravity.predictionText = string.Empty;
-            missionGravity.resultText = string.Empty;
-            missionGravity.principleText = string.Empty;
+            missionGravity.targetObjectIds = new[] { k_TargetGravityStation };
+            missionGravity.steps = new List<MissionStepData>
+            {
+                new MissionStepData
+                {
+                    stepId = GravityMissionController.StepGatherTools,
+                    associatedState = MissionState.Gathering,
+                    shortGuideTitle = "3つの器具あつめ",
+                    shortGuideBody = "鉄球（てっきゅう）・重（おも）り・ボールを 所定（しょてい）の位置へ",
+                    targetObjectId = k_TargetGravityStation,
+                },
+                new MissionStepData
+                {
+                    stepId = GravityMissionController.StepDropTest,
+                    associatedState = MissionState.Experimenting,
+                    shortGuideTitle = "落下（らっか）テスト",
+                    shortGuideBody = "2種類（しゅるい）以上の重力で 2m の落下時間（らっかじかん）を計ろう",
+                    targetObjectId = k_TargetGravityStation,
+                },
+                new MissionStepData
+                {
+                    stepId = GravityMissionController.StepPendulumTest,
+                    associatedState = MissionState.Experimenting,
+                    shortGuideTitle = "振り子（ふりこ）テスト",
+                    shortGuideBody = "2種類以上の重力で 1往復（いっぷく）の周期（しゅうき）を計ろう",
+                    targetObjectId = k_TargetGravityStation,
+                },
+                new MissionStepData
+                {
+                    stepId = GravityMissionController.StepThrowTest,
+                    associatedState = MissionState.Experimenting,
+                    shortGuideTitle = "投（な）げて当てよう",
+                    shortGuideBody = "低（ひく）い重力で 3.5m 先のリングに ボールを当てよう",
+                    targetObjectId = k_TargetGravityStation,
+                },
+            };
+            missionGravity.predictionText = "重力が小さいと、落下（らっか）や振り子（ふりこ）は どう変（か）わるかな？";
+            missionGravity.resultText = "2m 落下時間（じかん）：地球（ちきゅう）0.64秒／火星（かせい）1.04秒／" +
+                                        "月（つき）1.57秒。 振り子の1往復（いっぷく）：地球 2.01秒／火星 3.26秒／月 4.94秒。" +
+                                        "重力（じゅうりょく）が小（ちい）さいほど、落下は遅（おそ）く、振り子はゆっくりになった！";
+            missionGravity.principleText = "重力（じゅうりょく）が小さいほど、落下は遅（おそ）く、振り子の周期（しゅうき）は" +
+                                           "長くなり、投（な）げた物体（ぶったい）は遠（とお）くへ飛（と）ぶ。" +
+                                           "落下は h=1/2gt²、振り子は T=2π√(L/g) で表（あらわ）せる。";
             EditorUtility.SetDirty(missionGravity);
 
+            // ---- ミッション 3「混ぜるなキケン実験」（W6 追加。§3.6 のとおり isImplemented = true へ切替） ----
+            // 文言は ADDITIONAL_DESIGN.md §2-1 / §2-2 を転記する（模倣防止の警告文を含む）。
             MissionData missionDoNotMix = GetOrCreateMissionAsset("Mission_03_DoNotMix");
             missionDoNotMix.missionId = k_MissionDoNotMix;
             missionDoNotMix.displayOrder = 3;
-            missionDoNotMix.isImplemented = false;
+            missionDoNotMix.isImplemented = true;
             missionDoNotMix.title = "混ぜるなキケン実験";
-            missionDoNotMix.summary = "このミッションは準備中です。";
-            missionDoNotMix.objective = "準備中";
+            missionDoNotMix.summary = "密閉（みっぺい）チャンバーの中で 薬品（やくひん）の危険（きけん）な反応（はんのう）を" +
+                                      "調（しら）べ、危険物質（きけんぶっしつ）データベースを完成（かんせい）させよう。";
+            missionDoNotMix.objective = "ドラフト内のビーカーに2種の薬品を注ぎ、反応を確認後、必ず換気・洗浄しよう";
             missionDoNotMix.accentColor = new Color(0.90f, 0.35f, 0.30f);
-            missionDoNotMix.targetObjectIds = new string[0];
-            missionDoNotMix.steps = new List<MissionStepData>();
-            missionDoNotMix.predictionText = string.Empty;
-            missionDoNotMix.resultText = string.Empty;
-            missionDoNotMix.principleText = string.Empty;
+            missionDoNotMix.targetObjectIds = new[] { k_TargetChemicalStation };
+            missionDoNotMix.steps = new List<MissionStepData>
+            {
+                new MissionStepData
+                {
+                    stepId = ChemicalMissionController.StepGatherBottles,
+                    associatedState = MissionState.Gathering,
+                    shortGuideTitle = "ボトルをならべよう",
+                    shortGuideBody = "薬品（やくひん）ボトル5本（ほん）を 作業（さぎょう）トレイに ならべよう",
+                    targetObjectId = k_TargetChemicalStation,
+                },
+                new MissionStepData
+                {
+                    stepId = "run_reactions",
+                    associatedState = MissionState.Experimenting,
+                    shortGuideTitle = "反応（はんのう）を調べる",
+                    shortGuideBody = "2本（ほん）ずつ注（そそ）いで 反応を見（み）たら 排気（はいき）しよう",
+                    targetObjectId = k_TargetChemicalStation,
+                },
+            };
+            missionDoNotMix.predictionText = "2種類の薬品を混（ま）ぜると、何（なに）が起（お）きるかな？" +
+                                             "泡（あわ）が出るだけの組（くみ）もあるよ。";
+            missionDoNotMix.resultText = "組1：塩素系漂白剤＋酸性洗剤＝黄緑（きみどり）の有毒（ゆうどく）ガス。" +
+                                         "組2：強酸性＋強アルカリ＝急激（きゅうげき）な発熱（はつねつ）・突沸（とっぷつ）。" +
+                                         "組3：重曹水（じゅうそうすい）＋酸性洗剤＝二酸化炭素（にさんかたんそ）の泡（安全）。";
+            missionDoNotMix.principleText = "⚠ 警告：これは VR 内の安全シミュレーションです。" +
+                                            "現実では洗剤（せんざい）や薬品を絶対（ぜったい）に混（ま）ぜないでください。" +
+                                            "家庭（かてい）でよくある事故（じこ）は、お風呂場（ふろば）のカビ取（と）り剤（ざい）" +
+                                            "（塩素系）＋トイレ用（よう）酸性洗剤。万（まん）が一（いち）混ぜてしまったら、" +
+                                            "すぐに換気（かんき）し、その場（ば）から離（はな）れる。";
             EditorUtility.SetDirty(missionDoNotMix);
+
+            // ---- 化学反応テーブル（§3.6-3: 全 3 組の定義を保持する ScriptableObject） ----
+            s_ReactionTable = GetOrCreateChemicalReactionTable();
 
             // MissionRegistry（displayOrder 昇順で 3 件を登録）
             string registryPath = k_ScriptableObjectFolder + "/MissionRegistry.asset";
@@ -1822,6 +3028,25 @@ namespace PlanetSurvival.EditorTools
             }
 
             return mission;
+        }
+
+        /// <summary>
+        /// 化学反応テーブル（全 3 組）のアセットを生成・更新する（計画 §3.6-3）。
+        /// 反応定義は <see cref="ChemicalReactionTable.CreateDesignDefaults"/> の設計値をそのまま使う。
+        /// </summary>
+        static ChemicalReactionTable GetOrCreateChemicalReactionTable()
+        {
+            string assetPath = k_ScriptableObjectFolder + "/ChemicalReactionTable.asset";
+            ChemicalReactionTable table = AssetDatabase.LoadAssetAtPath<ChemicalReactionTable>(assetPath);
+            if (table == null)
+            {
+                table = ScriptableObject.CreateInstance<ChemicalReactionTable>();
+                AssetDatabase.CreateAsset(table, assetPath);
+            }
+
+            table.reactions = new List<ChemicalReactionData>(ChemicalReactionTable.CreateDesignDefaults());
+            EditorUtility.SetDirty(table);
+            return table;
         }
 
         // =====================================================================
@@ -2642,6 +3867,40 @@ namespace PlanetSurvival.EditorTools
             serialized.ApplyModifiedPropertiesWithoutUndo();
         }
 
+        static void SetIntField(UnityEngine.Object target, string fieldName, int value)
+        {
+            if (target == null) return;
+
+            var serialized = new SerializedObject(target);
+            SerializedProperty property = serialized.FindProperty(fieldName);
+            if (property == null)
+            {
+                Debug.LogWarning("[SceneBuilder] シリアライズフィールド '" + fieldName + "' が " +
+                                 target.GetType().Name + " に見つかりません。");
+                return;
+            }
+
+            property.intValue = value;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        static void SetColorField(UnityEngine.Object target, string fieldName, Color value)
+        {
+            if (target == null) return;
+
+            var serialized = new SerializedObject(target);
+            SerializedProperty property = serialized.FindProperty(fieldName);
+            if (property == null)
+            {
+                Debug.LogWarning("[SceneBuilder] シリアライズフィールド '" + fieldName + "' が " +
+                                 target.GetType().Name + " に見つかりません。");
+                return;
+            }
+
+            property.colorValue = value;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+        }
+
         /// <summary>
         /// 完全修飾型名からコンポーネントを追加する（パッケージ版差による型名の揺れに耐えるため）。
         /// 見つからない場合は null を返す。
@@ -2738,6 +3997,8 @@ namespace PlanetSurvival.EditorTools
             public Material BaseBody;
             public Material AccentCyan;
             public Material PlanetRock;
+            public Material TargetRing;
+            public Material Rubber;
 
         }
 
@@ -2790,6 +4051,51 @@ namespace PlanetSurvival.EditorTools
 
             public Transform WaterTank;
             public ProximityPromptUI WaterSourcePrompt;
+
+            // ---- W6 追加（計画 §3.1 の BuildContext 拡張） ----
+            public Transform GravityStationRoot;
+            public Transform GravityWorkbench;
+            public Transform GravityFrame;
+            public Transform TargetRingTransform;
+            public GravityFieldManager GravityFieldManager;
+            public DropExperimentStation DropStation;
+            public PendulumExperimentStation PendulumStation;
+            public TargetThrowStation ThrowStation;
+            public Rigidbody SpringDoll;
+            public ProximityPromptUI GravityPrompt;
+            public Renderer GravityConsoleFrame;
+            public GravityMissionController GravityController;
+
+            public Transform ChemicalStationRoot;
+            public Transform ChemicalWorkbench;
+            public DraftChamberController DraftChamber;
+            public Transform ShutterTransform;
+            public ReactionBeaker ReactionBeakerObject;
+            public XRSocketInteractor[] TraySockets;
+            public PressableVRButton ExhaustButton;
+            public ProximityPromptUI ChemicalPrompt;
+            public ChemicalMissionController ChemicalController;
+
+            public Transform VfxRoot;
+            public PourStreamEffect PourStreamFiltration;
+            public PourStreamEffect PourStreamBeaker;
+            public SplashEffect SplashFiltration;
+            public SplashEffect SplashDistillation;
+            public SplashEffect SplashBeaker;
+            public BubbleEffect BubbleFlask;
+            public BubbleEffect BubbleBeaker;
+            public SteamEffect SteamFlask;
+            public SteamEffect SteamBeaker;
+            public SteamEffect SteamBeakerChlorine;
+            public HeaterGlowEffect HeaterGlowPlate;
+            public HeaterGlowEffect HeaterGlowBeaker;
+            public SuccessSparkleEffect PureWaterSparkle;
+            public SuccessSparkleEffect TargetRingSparkle;
+            public SuccessSparkleEffect CompletedSparkle;
+
+            public AudioPlaybackService AudioService;
+            public HapticAudioFeedbackService HapticAudioService;
+            public MissionVfxBridge VfxBridge;
         }
     }
 }
