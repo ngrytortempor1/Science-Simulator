@@ -33,3 +33,7 @@ sysinfo.txt
 # Design documents (kept locally, not published)
 docs/*
 !docs/RELEASE_NOTES_*.md
+
+# Design documents (kept locally, not published)
+docs/*
+!docs/RELEASE_NOTES_*.md
