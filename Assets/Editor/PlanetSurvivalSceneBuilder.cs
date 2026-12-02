@@ -349,6 +349,10 @@ namespace PlanetSurvival.EditorTools
                       "LabWorkbench / FiltrationUnit / DistillationUnit / WaterSourceTank / 岩 x" + k_RockCount +
                       " / GravityStation / ChemicalStation / VFX 一式 / FeedbackServices / " +
                       "XRDeviceSimulator / ScriptableObjects 5 件 / マテリアル 16 件");
+
+            // SetObjectField 経由の参照は保存時に落ちることがあるため、保存済みシーンへ
+            // レジストリ参照の再結線と Resources コピーを自動で適用する
+            RegistryWireRepair.Run();
         }
 
         // =====================================================================
@@ -472,6 +476,10 @@ namespace PlanetSurvival.EditorTools
             var locomotionSetup = rigRoot.GetComponent<VRLocomotionSetup>();
             if (locomotionSetup == null) locomotionSetup = rigRoot.AddComponent<VRLocomotionSetup>();
             SetObjectField(locomotionSetup, "xrOrigin", origin);
+
+            // デスクトップ確認用：XR が初期化されなかった場合のみ DesktopTestController が有効化される
+            if (rigRoot.GetComponent<DesktopTestController>() == null)
+                rigRoot.AddComponent<DesktopTestController>();
 
             context.XrOrigin = origin;
             context.XrRig = rigRoot.transform;
@@ -631,7 +639,8 @@ namespace PlanetSurvival.EditorTools
                 typeof(TrackedDeviceGraphicRaycaster));
             canvasObject.transform.SetParent(consoleRoot.transform, false);
             canvasObject.transform.localPosition = new Vector3(0f, 1.25f, 0.26f);
-            canvasObject.transform.localRotation = Quaternion.identity;
+            // コンソール本体が Y=180° 回転しているため、キャンバスの可読面をプレイヤー側へ向ける
+            canvasObject.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
             canvasObject.transform.localScale = new Vector3(k_UiCanvasScale, k_UiCanvasScale, k_UiCanvasScale);
 
             var canvas = canvasObject.GetComponent<Canvas>();
@@ -1940,7 +1949,9 @@ namespace PlanetSurvival.EditorTools
             var holder = new GameObject(objectName);
             holder.transform.SetParent(parent, false);
             holder.transform.localPosition = localPosition;
-            holder.transform.localRotation = Quaternion.identity;
+            // 親（蒸留ビーカー）は作業台の向きに合わせて回転しており、そのままだと
+            // Canvas の表側がプレイヤーと反対を向いて鏡文字になるため 180° 回す
+            holder.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
             holder.transform.localScale = startVisible ? Vector3.zero : Vector3.one;
             holder.SetActive(startVisible);
 
