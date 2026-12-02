@@ -1,0 +1,553 @@
+using System.Collections.Generic;
+using PlanetSurvival.Core.Data;
+using PlanetSurvival.Core.Mission;
+using TMPro;
+using UnityEngine;
+using UnityEngine.UI;
+using UnityEngine.XR.Interaction.Toolkit.UI;
+
+namespace PlanetSurvival.Core.UI
+{
+    /// <summary>
+    /// 拠点コンソールの 3 ペイン UI。ミッション一覧の動的生成、状態連動表示、1 ボタンリセットを担う。
+    /// </summary>
+    public class MissionConsoleUI : MonoBehaviour
+    {
+        [SerializeField] private MissionManager missionManager;
+        [SerializeField] private MissionRegistry missionRegistry;
+
+        [SerializeField] private RectTransform missionListContainer;
+        [SerializeField] private TMP_Text detailsTitleText;
+        [SerializeField] private TMP_Text detailsBodyText;
+        [SerializeField] private RectTransform checklistContainer;
+        [SerializeField] private Button primaryButton;
+        [SerializeField] private TMP_Text primaryButtonLabel;
+        [SerializeField] private Button resetButton;
+        [SerializeField] private TMP_Text stateLabel;
+        [SerializeField] private TMP_Text footerText;
+
+        [SerializeField] private Color accentColor = new Color(0.15f, 0.72f, 0.95f);
+        [SerializeField] private Color panelColor = new Color(0.04f, 0.07f, 0.11f, 0.92f);
+        [SerializeField] private Color resetColor = new Color(0.85f, 0.28f, 0.12f, 0.95f);
+        [SerializeField] private Color rowIdleColor = new Color(0.80f, 0.86f, 0.92f, 1f);
+
+        [SerializeField] private float titleFontSize = 34f;
+        [SerializeField] private float bodyFontSize = 22f;
+        [SerializeField] private float rowFontSize = 20f;
+        [SerializeField] private float buttonFontSize = 24f;
+
+        private readonly List<GameObject> listButtonObjects = new List<GameObject>();
+        private readonly List<GameObject> checklistRowObjects = new List<GameObject>();
+        private bool uiPrepared;
+
+        private void Awake()
+        {
+            PrepareUi();
+        }
+
+        private void OnEnable()
+        {
+            if (missionManager == null) return;
+
+            missionManager.OnMissionSelected += HandleMissionSelected;
+            missionManager.OnStateChanged += HandleStateChanged;
+            missionManager.OnStepChanged += HandleStepChanged;
+            missionManager.OnSessionReset += HandleSessionReset;
+        }
+
+        private void OnDisable()
+        {
+            if (missionManager == null) return;
+
+            missionManager.OnMissionSelected -= HandleMissionSelected;
+            missionManager.OnStateChanged -= HandleStateChanged;
+            missionManager.OnStepChanged -= HandleStepChanged;
+            missionManager.OnSessionReset -= HandleSessionReset;
+        }
+
+        private void Start()
+        {
+            BuildMissionList();
+            RefreshView();
+        }
+
+        /// <summary>
+        /// MissionRegistry を走査してミッション一覧ボタンを動的生成する。
+        /// </summary>
+        public void BuildMissionList()
+        {
+            PrepareUi();
+            if (missionRegistry == null && missionManager != null) missionRegistry = missionManager.Registry;
+            ClearSpawned(listButtonObjects);
+
+            if (missionListContainer == null || missionRegistry == null) return;
+
+            var missions = missionRegistry.GetAllMissions();
+            for (int i = 0; i < missions.Count; i++)
+            {
+                var data = missions[i];
+                if (data == null) continue;
+
+                string label = (i + 1) + ". " + data.title;
+                if (!data.isImplemented) label += "  [準備中]";
+
+                var button = CreateButton(missionListContainer, "MissionButton_" + data.missionId, label);
+                var image = button.targetGraphic as Image;
+                if (image != null)
+                {
+                    var color = data.accentColor;
+                    image.color = data.isImplemented
+                        ? color
+                        : new Color(color.r, color.g, color.b, color.a * 0.45f);
+                }
+
+                string missionId = data.missionId;
+                button.onClick.AddListener(delegate { OnClickMission(missionId); });
+
+                listButtonObjects.Add(button.gameObject);
+            }
+        }
+
+        /// <summary>
+        /// 現在の MissionState / ステップに合わせて 3 ペインを再描画する。
+        /// </summary>
+        public void RefreshView()
+        {
+            PrepareUi();
+            if (missionManager == null)
+            {
+                SetDetails("ミッションを選んでください", "MissionManager が見つかりません。");
+                return;
+            }
+
+            var mission = missionManager.CurrentMission;
+            var state = missionManager.CurrentState;
+
+            UpdateDetails(mission, state);
+            UpdateChecklist(mission, state);
+            UpdatePrimaryButton(mission, state);
+
+            if (stateLabel != null) stateLabel.text = GetStateLabel(state);
+            if (footerText != null) footerText.text = "右下の【最初からリセット】で全てもどります";
+        }
+
+        /// <summary>
+        /// 【最初からリセット】押下時の処理。確認なしで MissionManager.ResetAll() を即時実行する。
+        /// </summary>
+        public void OnClickResetAll()
+        {
+            if (missionManager == null) missionManager = FindFirstObjectByType<MissionManager>();
+            if (missionManager == null) return;
+
+            missionManager.ResetAll();
+            RefreshView();
+        }
+
+        private void OnClickMission(string missionId)
+        {
+            if (missionManager == null) return;
+            missionManager.SelectMission(missionId);
+            RefreshView();
+        }
+
+        private void HandleMissionSelected(MissionData data)
+        {
+            RefreshView();
+        }
+
+        private void HandleStateChanged(MissionState previousState, MissionState newState)
+        {
+            RefreshView();
+        }
+
+        private void HandleStepChanged(MissionStepData step, int stepIndex)
+        {
+            RefreshView();
+        }
+
+        private void HandleSessionReset()
+        {
+            RefreshView();
+        }
+
+        private void UpdateDetails(MissionData mission, MissionState state)
+        {
+            if (mission == null)
+            {
+                SetDetails("ミッションを選んでください", "左の一覧から、やってみたいミッションを選ぼう。");
+                return;
+            }
+
+            string title;
+            string body;
+
+            if (state == MissionState.Briefing)
+            {
+                title = mission.title;
+                body = "【目的】" + mission.objective + "\n\n【予想】" + mission.predictionText;
+            }
+            else if (state == MissionState.Gathering || state == MissionState.Experimenting)
+            {
+                var step = missionManager != null ? missionManager.CurrentStep : null;
+                title = step != null && !string.IsNullOrEmpty(step.shortGuideTitle)
+                    ? step.shortGuideTitle
+                    : "ミッション進行中";
+                body = step != null ? step.shortGuideBody : mission.objective;
+            }
+            else if (state == MissionState.Result)
+            {
+                title = "飲み水完成！";
+                body = "にごり 1.00 → 0.25 → 0.00\n\n" + mission.resultText;
+            }
+            else if (state == MissionState.Explanation)
+            {
+                title = "原理解説";
+                body = "① 予想\n" + mission.predictionText
+                       + "\n\n② 結果\n" + mission.resultText
+                       + "\n\n③ 原理\n" + mission.principleText;
+            }
+            else if (state == MissionState.Completed)
+            {
+                title = "ミッション完了";
+                body = mission.title + " をクリアした！\n\n【もう一度あそぶ】で最初からやり直せます。";
+            }
+            else
+            {
+                title = mission.title;
+                body = mission.summary + "\n\n【目的】" + mission.objective;
+                if (!mission.isImplemented) body += "\n\n※このミッションは準備中です。";
+            }
+
+            SetDetails(title, body);
+        }
+
+        private void SetDetails(string title, string body)
+        {
+            if (detailsTitleText != null)
+            {
+                detailsTitleText.text = title;
+                detailsTitleText.color = accentColor;
+            }
+
+            if (detailsBodyText != null) detailsBodyText.text = body;
+        }
+
+        private void UpdateChecklist(MissionData mission, MissionState state)
+        {
+            ClearSpawned(checklistRowObjects);
+            if (checklistContainer == null || mission == null || mission.steps == null) return;
+            if (state != MissionState.Briefing && state != MissionState.Gathering &&
+                state != MissionState.Experimenting) return;
+
+            int currentIndex = missionManager != null ? missionManager.CurrentStepIndex : -1;
+
+            for (int i = 0; i < mission.steps.Count; i++)
+            {
+                var step = mission.steps[i];
+                if (step == null) continue;
+
+                string mark = i < currentIndex ? "✓" : (i == currentIndex ? "▶" : "○");
+                var row = CreateText(checklistContainer, "StepRow_" + i, rowFontSize, TextAlignmentOptions.Left,
+                    Vector2.zero, Vector2.one);
+                row.text = mark + "  " + step.shortGuideTitle;
+                row.color = i == currentIndex ? accentColor : rowIdleColor;
+
+                var element = row.gameObject.AddComponent<LayoutElement>();
+                element.minHeight = 28f;
+                element.preferredHeight = 28f;
+
+                checklistRowObjects.Add(row.gameObject);
+            }
+        }
+
+        private void UpdatePrimaryButton(MissionData mission, MissionState state)
+        {
+            if (primaryButton == null) return;
+
+            primaryButton.onClick.RemoveAllListeners();
+
+            string label = null;
+            UnityEngine.Events.UnityAction action = null;
+
+            if (state == MissionState.Briefing && mission != null && mission.isImplemented)
+            {
+                label = "ミッション開始";
+                action = HandlePrimaryStart;
+            }
+            else if (state == MissionState.Result)
+            {
+                label = "原理解説を見る";
+                action = HandlePrimaryExplanation;
+            }
+            else if (state == MissionState.Explanation)
+            {
+                label = "ミッション完了";
+                action = HandlePrimaryComplete;
+            }
+            else if (state == MissionState.Completed)
+            {
+                label = "もう一度あそぶ";
+                action = HandlePrimaryPlayAgain;
+            }
+
+            bool visible = label != null && action != null;
+            primaryButton.gameObject.SetActive(visible);
+
+            if (!visible) return;
+
+            if (primaryButtonLabel != null) primaryButtonLabel.text = label;
+            primaryButton.onClick.AddListener(action);
+        }
+
+        private void HandlePrimaryStart()
+        {
+            if (missionManager != null) missionManager.ConfirmStartMission();
+        }
+
+        private void HandlePrimaryExplanation()
+        {
+            if (missionManager == null) return;
+            missionManager.TransitionTo(MissionState.Explanation);
+        }
+
+        private void HandlePrimaryComplete()
+        {
+            if (missionManager == null) return;
+            missionManager.TransitionTo(MissionState.Completed);
+        }
+
+        private void HandlePrimaryPlayAgain()
+        {
+            if (missionManager == null) return;
+            missionManager.ResetAll();
+        }
+
+        private static string GetStateLabel(MissionState state)
+        {
+            switch (state)
+            {
+                case MissionState.Idle: return "待機中";
+                case MissionState.Briefing: return "受注・説明";
+                case MissionState.Gathering: return "探索・収集";
+                case MissionState.Experimenting: return "実験中";
+                case MissionState.Result: return "結果確認";
+                case MissionState.Explanation: return "原理解説";
+                case MissionState.Completed: return "完了";
+                default: return string.Empty;
+            }
+        }
+
+        private void PrepareUi()
+        {
+            if (uiPrepared) return;
+            uiPrepared = true;
+
+            if (missionManager == null) missionManager = GetComponentInParent<MissionManager>();
+            if (missionManager == null) missionManager = FindFirstObjectByType<MissionManager>();
+            if (missionRegistry == null && missionManager != null) missionRegistry = missionManager.Registry;
+
+            if (missionRegistry == null)
+            {
+                Debug.LogWarning("[MissionConsoleUI] MissionRegistry が未設定です。インスペクタで割り当ててください。", this);
+            }
+
+            if (missionListContainer == null || detailsBodyText == null || checklistContainer == null ||
+                primaryButton == null || resetButton == null)
+            {
+                BuildFallbackLayout();
+            }
+
+            if (resetButton != null)
+            {
+                resetButton.onClick.RemoveAllListeners();
+                resetButton.onClick.AddListener(OnClickResetAll);
+            }
+        }
+
+        private void BuildFallbackLayout()
+        {
+            var existingCanvas = GetComponentInChildren<Canvas>(true);
+            RectTransform root;
+
+            if (existingCanvas != null)
+            {
+                root = existingCanvas.transform as RectTransform;
+            }
+            else
+            {
+                var canvasObject = new GameObject("ConsoleUIRoot", typeof(RectTransform), typeof(Canvas),
+                    typeof(TrackedDeviceGraphicRaycaster));
+                root = canvasObject.GetComponent<RectTransform>();
+                root.SetParent(transform, false);
+                root.localPosition = new Vector3(0f, 1.25f, 0.26f);
+                root.localRotation = Quaternion.identity;
+                root.localScale = new Vector3(0.001f, 0.001f, 0.001f);
+                root.sizeDelta = new Vector2(1120f, 680f);
+
+                var createdCanvas = canvasObject.GetComponent<Canvas>();
+                createdCanvas.renderMode = RenderMode.WorldSpace;
+            }
+
+            if (root == null) return;
+
+            if (missionListContainer == null)
+            {
+                missionListContainer = CreatePanel(root, "MissionListPanel",
+                    new Vector2(0.02f, 0.14f), new Vector2(0.34f, 0.98f));
+
+                var listLayout = missionListContainer.gameObject.AddComponent<VerticalLayoutGroup>();
+                listLayout.spacing = 8f;
+                listLayout.padding = new RectOffset(10, 10, 10, 10);
+                listLayout.childControlHeight = true;
+                listLayout.childControlWidth = true;
+                listLayout.childForceExpandHeight = false;
+                listLayout.childForceExpandWidth = true;
+                listLayout.childAlignment = TextAnchor.UpperCenter;
+            }
+
+            if (stateLabel == null)
+            {
+                stateLabel = CreateText(root, "StateLabel", bodyFontSize, TextAlignmentOptions.Left,
+                    new Vector2(0.02f, 0.02f), new Vector2(0.66f, 0.12f));
+            }
+
+            if (detailsTitleText == null)
+            {
+                detailsTitleText = CreateText(root, "DetailsTitle", titleFontSize, TextAlignmentOptions.TopLeft,
+                    new Vector2(0.36f, 0.80f), new Vector2(0.98f, 0.98f));
+            }
+
+            if (detailsBodyText == null)
+            {
+                detailsBodyText = CreateText(root, "DetailsBody", bodyFontSize, TextAlignmentOptions.TopLeft,
+                    new Vector2(0.36f, 0.42f), new Vector2(0.98f, 0.78f));
+            }
+
+            if (checklistContainer == null)
+            {
+                checklistContainer = CreatePanel(root, "ChecklistPanel",
+                    new Vector2(0.36f, 0.22f), new Vector2(0.98f, 0.40f));
+
+                var checkLayout = checklistContainer.gameObject.AddComponent<VerticalLayoutGroup>();
+                checkLayout.spacing = 4f;
+                checkLayout.padding = new RectOffset(8, 8, 8, 8);
+                checkLayout.childControlHeight = true;
+                checkLayout.childControlWidth = true;
+                checkLayout.childForceExpandHeight = false;
+                checkLayout.childForceExpandWidth = true;
+            }
+
+            if (primaryButton == null)
+            {
+                primaryButton = CreateButton(root, "PrimaryButton", "ミッション開始",
+                    new Vector2(0.36f, 0.08f), new Vector2(0.70f, 0.20f));
+                if (primaryButtonLabel == null) primaryButtonLabel = primaryButton.GetComponentInChildren<TMP_Text>(true);
+            }
+
+            if (resetButton == null)
+            {
+                resetButton = CreateButton(root, "ResetButton", "最初からリセット",
+                    new Vector2(0.72f, 0.02f), new Vector2(0.98f, 0.12f));
+                var resetImage = resetButton.targetGraphic as Image;
+                if (resetImage != null) resetImage.color = resetColor;
+            }
+
+            if (footerText == null)
+            {
+                footerText = CreateText(root, "FooterText", rowFontSize * 0.9f, TextAlignmentOptions.Right,
+                    new Vector2(0.36f, 0.12f), new Vector2(0.70f, 0.20f));
+            }
+        }
+
+        private RectTransform CreatePanel(RectTransform parent, string name, Vector2 anchorMin, Vector2 anchorMax)
+        {
+            var panelObject = new GameObject(name, typeof(RectTransform));
+            panelObject.transform.SetParent(parent, false);
+
+            var rect = (RectTransform)panelObject.transform;
+            rect.anchorMin = anchorMin;
+            rect.anchorMax = anchorMax;
+            rect.offsetMin = Vector2.zero;
+            rect.offsetMax = Vector2.zero;
+
+            var image = panelObject.AddComponent<Image>();
+            image.color = panelColor;
+            image.raycastTarget = false;
+
+            return rect;
+        }
+
+        private TMP_Text CreateText(RectTransform parent, string name, float fontSize,
+            TextAlignmentOptions alignment, Vector2 anchorMin, Vector2 anchorMax)
+        {
+            var textObject = new GameObject(name, typeof(RectTransform));
+            textObject.transform.SetParent(parent, false);
+
+            var rect = (RectTransform)textObject.transform;
+            rect.anchorMin = anchorMin;
+            rect.anchorMax = anchorMax;
+            rect.offsetMin = Vector2.zero;
+            rect.offsetMax = Vector2.zero;
+
+            var text = textObject.AddComponent<TextMeshProUGUI>();
+            text.fontSize = fontSize;
+            text.alignment = alignment;
+            text.color = Color.white;
+            text.text = string.Empty;
+
+            return text;
+        }
+
+        private Button CreateButton(RectTransform parent, string name, string label)
+        {
+            var buttonObject = new GameObject(name, typeof(RectTransform));
+            buttonObject.transform.SetParent(parent, false);
+
+            var rect = (RectTransform)buttonObject.transform;
+            rect.anchorMin = Vector2.zero;
+            rect.anchorMax = Vector2.one;
+            rect.offsetMin = Vector2.zero;
+            rect.offsetMax = Vector2.zero;
+
+            var image = buttonObject.AddComponent<Image>();
+            image.color = accentColor;
+
+            var button = buttonObject.AddComponent<Button>();
+            button.targetGraphic = image;
+
+            var text = CreateText(rect, "Label", buttonFontSize, TextAlignmentOptions.Center, Vector2.zero, Vector2.one);
+            text.text = label;
+            text.rectTransform.offsetMin = new Vector2(8f, 4f);
+            text.rectTransform.offsetMax = new Vector2(-8f, -4f);
+
+            var element = buttonObject.AddComponent<LayoutElement>();
+            element.minHeight = 78f;
+            element.preferredHeight = 78f;
+            element.flexibleWidth = 1f;
+
+            return button;
+        }
+
+        private Button CreateButton(RectTransform parent, string name, string label, Vector2 anchorMin,
+            Vector2 anchorMax)
+        {
+            var button = CreateButton(parent, name, label);
+            var rect = (RectTransform)button.transform;
+            rect.anchorMin = anchorMin;
+            rect.anchorMax = anchorMax;
+            rect.offsetMin = Vector2.zero;
+            rect.offsetMax = Vector2.zero;
+            return button;
+        }
+
+        private void ClearSpawned(List<GameObject> objects)
+        {
+            for (int i = 0; i < objects.Count; i++)
+            {
+                if (objects[i] != null) Destroy(objects[i]);
+            }
+
+            objects.Clear();
+        }
+    }
+}
