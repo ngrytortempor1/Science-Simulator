@@ -345,6 +345,7 @@ namespace PlanetSurvival.Core.UI
             if (missionManager == null) missionManager = GetComponentInParent<MissionManager>();
             if (missionManager == null) missionManager = FindFirstObjectByType<MissionManager>();
             if (missionRegistry == null && missionManager != null) missionRegistry = missionManager.Registry;
+            if (missionRegistry == null) missionRegistry = Resources.Load<MissionRegistry>("MissionRegistry");
 
             if (missionRegistry == null)
             {

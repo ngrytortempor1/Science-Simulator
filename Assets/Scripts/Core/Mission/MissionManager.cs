@@ -50,6 +50,10 @@ namespace PlanetSurvival.Core.Mission
 
         private void Awake()
         {
+            // シーン側の参照が null の場合は Resources から読み込む
+            // （シーンビルド時にアセット参照が保存されないケースへの対策）
+            if (missionRegistry == null)
+                missionRegistry = Resources.Load<MissionRegistry>("MissionRegistry");
             if (missionRegistry != null) Initialize(missionRegistry);
         }
 

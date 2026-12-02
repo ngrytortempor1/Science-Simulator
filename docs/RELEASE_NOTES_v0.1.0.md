@@ -32,9 +32,9 @@
 
 | プラットフォーム | ファイルパス | ファイルサイズ | SHA-256 | 備考 |
 | --- | --- | --- | --- | --- |
-| Android（Meta Quest 3S スタンドアロン） | `Releases/ScienceSimulator-v0.1.0.apk` | 49,625,865 bytes（47.33 MB） | `2F0173F95C4CA02C50B46660B076D75C7AEDBAB98EF77E5F6B52870B9C71A7AF` | アプリ ID：`jp.oshuspace.planetsurvivalvr` |
-| Windows（PC VR / OpenXR） | `Releases/ScienceSimulator-v0.1.0-Windows.zip` | 44,032,814 bytes（約 42.0 MB） | `09A8ADFDBE6EF515EA3080353B95A3D36B9246F41C9240529CBD5312A40A8E24` | `ScienceSimulator.exe`、`ScienceSimulator_Data` 等一式を収録 |
-| Windows（デスクトップ確認用 / 非 XR） | `Releases/ScienceSimulator-v0.1.0-WindowsDesktop.zip` | 44,035,361 bytes（約 42.0 MB） | `7947BC533278DC5115B303B9131B92C302707855F085C9A95B4708C4D755B23E` | `ScienceSimulatorDesktop.exe`、`ScienceSimulatorDesktop_Data` 等一式を収録。VR ヘッドセット無しでの確認用（XR Device Simulator 使用） |
+| Android（Meta Quest 3S スタンドアロン） | `Releases/ScienceSimulator-v0.1.0.apk` | 51,748,317 bytes（49.35 MB） | `1595A20876263FF281DACEBF09AD335B4C27DBA436FB3F2FE47B701C498E75F2` | アプリ ID：`jp.oshuspace.planetsurvivalvr` |
+| Windows（PC VR / OpenXR） | `Releases/ScienceSimulator-v0.1.0-Windows.zip` | 45,734,621 bytes（約 43.6 MB） | `F7F6BB755237B10DD5ECFF5ABD1A4FAAE661E0BDF52890EC7D69E41EF922E91C` | `ScienceSimulator.exe`、`ScienceSimulator_Data` 等一式を収録 |
+| Windows（デスクトップ確認用 / 非 XR） | `Releases/ScienceSimulator-v0.1.0-WindowsDesktop.zip` | 46,071,428 bytes（約 43.9 MB） | `409764EE5F00C88A738837F46734B97861CF7D7BF2540FBCDACF69C4F700FE9B` | `ScienceSimulatorDesktop.exe`、`ScienceSimulatorDesktop_Data` 等一式を収録。VR ヘッドセット無しでの確認用（XR Device Simulator 使用） |
 
 ## 動作環境
 
@@ -73,6 +73,6 @@
 - **実機での最終確認は未実施です。**
   - Meta Quest 3S スタンドアロン版（APK）の動作、および Windows PC VR 版の動作ともに実機での検証は行っていません。
 - **デスクトップ確認用 Windows 版の起動確認状況について**
-  - 開発環境でヘッドレス起動テストを実施し、起動して動作し続けることおよびログに例外が出ないことを確認済みです（2026-12-02）。
-  - ただし、画面表示を伴う通常起動での最終確認は未実施です。
+  - 開発環境の実セッションで起動し、日本語表示（文字化けなし）、マウスによる視点移動、拠点コンソールのミッション一覧表示まで確認済みです（2026-12-02）。
+  - 初回ビルドで見つかった日本語フォントの文字化け、XR リグ（頭部追従・コントローラ入力）、コンソールの登録簿参照の不具合を修正し、全成果物を再ビルドして差し替えました。
 - 本リリースは、奥州宇宙遊学館向けグループ発表のための提案用デモとして作成したものです。
