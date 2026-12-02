@@ -302,7 +302,8 @@ namespace PlanetSurvival.EditorTools
                     "' が見つかりません。PlanetSurvivalSceneBuilder でシーンを再生成してください。");
             }
 
-            // 5-3) EditorOnly タグを外してビルドに含め、有効化する
+            // 5-3) EditorOnly タグを外してビルドに含めるが、操作は DesktopTestController が
+            //      担うためシミュレータは無効化しておく（二重入力の防止）
             try
             {
                 simulator.tag = "Untagged";
@@ -312,7 +313,7 @@ namespace PlanetSurvival.EditorTools
                 Debug.LogWarning(k_LogPrefix + "XRDeviceSimulator の tag を Untagged にできませんでした: " +
                     exception.Message);
             }
-            simulator.SetActive(true);
+            simulator.SetActive(false);
 
             Type simulatorType = FindTypeByName(k_SimulatorTypeName);
             if (simulatorType == null)
@@ -333,8 +334,8 @@ namespace PlanetSurvival.EditorTools
                 }
                 else
                 {
-                    behaviour.enabled = true;
-                    Debug.Log(k_LogPrefix + "XRDeviceSimulator: tag=Untagged / active=true / enabled=true");
+                    behaviour.enabled = false;
+                    Debug.Log(k_LogPrefix + "XRDeviceSimulator: tag=Untagged / active=false / enabled=false（DesktopTestController 方式）");
                 }
             }
 
