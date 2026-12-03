@@ -30,7 +30,20 @@ namespace PlanetSurvival.Core.Interaction
         const float k_DashSpeed = 4.0f;
         const float k_InteractDistance = 3.0f;
         const string k_HelpText =
-            "WASD: 移動 / マウス: 視点 / 左クリック: つかむ・押す / もう一度クリック: はなす / Shift: ダッシュ / 1・2・3: コンソール前・作業台前・資材前へ移動 / G・H・J: 布・砂・小石をつかむ / F: ソケットへ入れる / Esc: マウスを離す";
+            "WASD: 移動 / マウス: 視点 / 左クリック: つかむ・押す / もう一度クリック: はなす / Shift: ダッシュ / 1・2・3: コンソール前・作業台前・資材前へ移動 / G・H・J: 布・砂・小石をつかむ / B: 泥水ボトルをつかむ / K: フラスコをつかむ / L: ろ過ビーカーをつかむ / F: ソケットへ入れる / R: 注水姿勢 / P: 受け口の真上へ移動 / Enter: コンソールの主ボタン / T: 蒸留の電源ボタン / Esc: マウスを離す";
+
+        // ---- 注水検証支援（R / P / 診断ログ）の定数 ----
+        // 保持物の実効傾きの目標角。110° > 注水閾値 55°（PourableContainer は
+        // Vector3.Dot(transform.up, Vector3.up) < cos(55°)=0.574 で注水と判定する）。
+        const float k_PourPoseTiltDeg = 110f;
+        // P キーで合わせる「受け口の真上」の高さ（許容は真上 0〜0.60m）。
+        const float k_PourHoverHeight = 0.35f;
+        // WaterReceiver_Top が見つからないときのフォールバック座標（コード側の定義から検算した値）。
+        static readonly Vector3 k_WaterReceiverTopFallback = new Vector3(2.4f, 1.26f, -0.3f);
+        const string k_WaterReceiverTopName = "WaterReceiver_Top";
+        const string k_ReceivingBeakerName = "Beaker_Filtration";
+        // 診断ログの出力間隔（Time.time ベース）。
+        const float k_PourDiagInterval = 1.0f;
 
         XROrigin origin;
         Transform cameraOffset;
@@ -47,6 +60,14 @@ namespace PlanetSurvival.Core.Interaction
         float pitch;
         IXRSelectInteractable heldInteractable;
         string heldName = string.Empty;
+
+        // 注水検証支援用の状態
+        Transform handTransform;                 // ハンド（カメラの子）の Transform。R の姿勢適用先
+        bool pourPoseActive;                     // R の注水姿勢が ON か
+        Transform pourAlignTarget;               // P で選んだ整列先 receiver の Transform
+        IXRSelectInteractable pourAlignHeld;     // P を押した時点の保持物（別物に持ち替えたら整列保持しない）
+        float nextPourDiagTime;                  // [PourDiag] の次回出力時刻（Time.time）
+        Transform cachedWaterReceiverTop;        // WaterReceiver_Top のキャッシュ
 
         void Start()
         {
@@ -159,6 +180,9 @@ namespace PlanetSurvival.Core.Interaction
             handInteractor.interactionManager = interactionManager;
             handInteractor.attachTransform = handObject.transform;
             handObject.SetActive(true);
+
+            // R の注水姿勢はこのハンド（カメラの子）の localRotation を操作して作る
+            handTransform = handObject.transform;
 
             BuildOverlay();
 
@@ -281,9 +305,19 @@ namespace PlanetSurvival.Core.Interaction
             if (keyboard.gKey.wasPressedThisFrame) GrabByName("Cloth");
             else if (keyboard.hKey.wasPressedThisFrame) GrabByName("Sand");
             else if (keyboard.jKey.wasPressedThisFrame) GrabByName("Gravel");
+            else if (keyboard.bKey.wasPressedThisFrame) GrabByName("MuddyWaterBottle");
+            else if (keyboard.kKey.wasPressedThisFrame) GrabByName("DistillationFlask");
+            else if (keyboard.lKey.wasPressedThisFrame) GrabByName("Beaker_Filtration");
             else if (keyboard.fKey.wasPressedThisFrame) InsertIntoNearestSocket();
+            else if (keyboard.rKey.wasPressedThisFrame) TogglePourPose();
+            else if (keyboard.pKey.wasPressedThisFrame) AlignPourOriginToReceiver();
+            else if (keyboard.enterKey.wasPressedThisFrame) InvokePrimaryButton();
+            else if (keyboard.tKey.wasPressedThisFrame) PressPowerButton();
 
             UpdateHoverAndClick(clicked);
+
+            // 注水検証支援：R 姿勢の毎フレーム適用・保持解除時の自動 OFF・[PourDiag] の定期出力
+            UpdatePourPoseAndDiag();
         }
 
         void TeleportTo(Vector3 position, float newYaw, float newPitch)
@@ -293,6 +327,23 @@ namespace PlanetSurvival.Core.Interaction
             pitch = newPitch;
             if (cameraOffset != null) cameraOffset.localRotation = Quaternion.Euler(0f, yaw, 0f);
             if (mainCamera != null) mainCamera.transform.localRotation = Quaternion.Euler(pitch, 0f, 0f);
+        }
+
+        /// <summary>
+        /// Enter：シーン内の MissionConsoleUI の primaryButton を、現在割り当たっている
+        /// onClick リスナーのまま発火する（開始時は ConfirmStartMission に至る正規経路）。
+        /// </summary>
+        void InvokePrimaryButton()
+        {
+            MissionConsoleUI consoleUi = FindFirstObjectByType<MissionConsoleUI>();
+            if (consoleUi == null)
+            {
+                Debug.LogWarning("[DesktopTest] MissionConsoleUI が見つからないため、開始キーは無効です。");
+                return;
+            }
+
+            consoleUi.InvokePrimaryButton();
+            Debug.Log("[DesktopTest] 開始キー: PrimaryButton を Invoke しました");
         }
 
         void GrabByName(string namePart)
@@ -365,6 +416,350 @@ namespace PlanetSurvival.Core.Interaction
             }
             Debug.Log("[DesktopTest] 装着失敗: 受け入れ可能なソケットなし（握り直して保持継続） item=" +
                       itemName + " candidates=" + candidates.Count);
+        }
+
+        /// <summary>
+        /// T: 蒸留装置の電源ボタンを XR Interaction 経路で押す。
+        /// マウス照準のクリックでは小さいボタンに当たらないため、コンソール開始（Enter）や
+        /// ソケット装着（F）と同じく、対象のインタラクタブルをハンドで直接 Select する。
+        /// 発火経路は実プレイと同一（selectEntered → PressableVRButton.OnPressed →
+        /// HeaterPlateController.OnPowerButtonPressed → DistillationUnit.TryStartDistillation）。
+        /// </summary>
+        void PressPowerButton()
+        {
+            if (interactionManager == null || handInteractor == null)
+            {
+                Debug.LogWarning("[DesktopTest] T: InteractionManager / ハンドが無いため電源ボタンを押せません。");
+                return;
+            }
+
+            if (heldInteractable != null)
+            {
+                Debug.LogWarning("[DesktopTest] T: 保持中のため電源ボタンを押しません（先に離してください）。");
+                return;
+            }
+
+            PressableVRButton target = null;
+            foreach (PressableVRButton candidate in FindObjectsByType<PressableVRButton>(FindObjectsSortMode.None))
+            {
+                if (candidate == null) continue;
+                Transform node = candidate.transform;
+                bool underDistillation = false;
+                while (node != null)
+                {
+                    if (node.name == "DistillationUnit") { underDistillation = true; break; }
+                    node = node.parent;
+                }
+                if (underDistillation) { target = candidate; break; }
+            }
+
+            if (target == null)
+            {
+                Debug.LogWarning("[DesktopTest] T: 蒸留装置の電源ボタンが見つかりません。");
+                return;
+            }
+
+            var simple = target.GetComponent<XRSimpleInteractable>();
+            if (simple == null)
+            {
+                Debug.LogWarning("[DesktopTest] T: 電源ボタンに XRSimpleInteractable がありません。");
+                return;
+            }
+
+            Debug.Log("[DesktopTest] T: 電源ボタンを押します: " + target.gameObject.name);
+            StartCoroutine(PressButtonRoutine(simple));
+        }
+
+        IEnumerator PressButtonRoutine(XRSimpleInteractable simple)
+        {
+            var select = (IXRSelectInteractable)simple;
+            interactionManager.SelectEnter(handInteractor, select);
+            Debug.Log("[DesktopTest] T: SelectEnter 完了 selected=" + select.isSelected);
+            yield return new WaitForSeconds(0.4f);
+            if (select.isSelected)
+                interactionManager.SelectExit(handInteractor, select);
+            Debug.Log("[DesktopTest] T: SelectExit 完了");
+        }
+
+        // =====================================================================
+        // 注水検証支援（R: 注水姿勢 / P: 受け口の真上へ移動 / [PourDiag]: 診断ログ）
+        // 通常の XR Interaction 経路（Select 中のインタラクタブルが attachTransform に追従する仕組み）
+        // だけを使い、保持物の Transform や PourableContainer には一切介入しない。
+        // =====================================================================
+
+        /// <summary>R: 保持中に注水姿勢（実効傾き 110°）を ON/OFF トグルする。</summary>
+        void TogglePourPose()
+        {
+            if (heldInteractable == null)
+            {
+                Debug.Log("[DesktopTest] R: 保持していないため注水姿勢は切り替えません。");
+                return;
+            }
+
+            pourPoseActive = !pourPoseActive;
+            ApplyPourPose();
+            Debug.Log("[DesktopTest] 注水姿勢: " + (pourPoseActive ? "ON" : "OFF") +
+                      " 対象=" + heldName + " pitch=" + pitch.ToString("F1"));
+        }
+
+        /// <summary>
+        /// R の姿勢をハンドへ適用する。ON 中は毎フレーム pitch 補正して適用し、OFF／非保持なら identity。
+        /// </summary>
+        void ApplyPourPose()
+        {
+            if (handTransform == null) return;
+
+            if (!pourPoseActive || heldInteractable == null)
+            {
+                handTransform.localRotation = Quaternion.identity;
+                return;
+            }
+
+            // ハンドはカメラ（pitch で X 回転する）の子なので、local X をそのまま 110° にすると
+            // 実効傾きが pitch 分ずれる。カメラと同じ X 軸で打ち消すため local X = 110° − pitch とする
+            // （yaw はカメラ側の Y 回転、回転軸は X のみなので yaw 方向は変えない）。
+            // これで保持物の up と鉛直のなす角（実効傾き）はカメラの pitch に依らず約 110° になる。
+            // 実効傾き 110° > 注水閾値 55°（PourableContainer: Dot(up, Vector3.up) < cos55° = 0.574 で注水）。
+            handTransform.localRotation = Quaternion.Euler(k_PourPoseTiltDeg - pitch, 0f, 0f);
+        }
+
+        /// <summary>
+        /// R 姿勢の毎フレーム適用と保持解除時の自動 OFF、および [PourDiag] の 1 秒間隔出力。
+        /// </summary>
+        void UpdatePourPoseAndDiag()
+        {
+            if (heldInteractable == null)
+            {
+                if (pourPoseActive)
+                {
+                    pourPoseActive = false;
+                    Debug.Log("[DesktopTest] 注水姿勢: OFF（保持解除）");
+                }
+                pourAlignTarget = null;
+                pourAlignHeld = null;
+                ApplyPourPose();          // identity に戻す
+                nextPourDiagTime = 0f;    // 次に保持したら即座に 1 行出す
+                return;
+            }
+
+            ApplyPourPose();
+            if (pourPoseActive) MaintainPourAlignment();
+
+            if (Time.time >= nextPourDiagTime)
+            {
+                nextPourDiagTime = Time.time + k_PourDiagInterval;
+                LogPourDiag();
+            }
+        }
+
+        /// <summary>
+        /// P の整列先 receiver を決める。ろ過ビーカー保持時は蒸留フラスコの口、
+        /// それ以外はろ過装置の WaterReceiver_Top。
+        /// </summary>
+        Transform ResolvePourTargetReceiver()
+        {
+            if (!string.IsNullOrEmpty(heldName) && heldName.Contains("Beaker"))
+            {
+                GameObject flask = GameObject.Find("DistillationFlask");
+                if (flask != null)
+                {
+                    Transform flaskReceiver = flask.transform.Find("WaterReceiver");
+                    if (flaskReceiver != null) return flaskReceiver;
+                }
+            }
+            return FindWaterReceiverTop();
+        }
+
+        /// <summary>P: 保持物の注ぎ口が受け口の真上 0.35m に来るようリグごと移動する。</summary>
+        void AlignPourOriginToReceiver()
+        {
+            if (heldInteractable == null)
+            {
+                Debug.Log("[DesktopTest] P: 保持していないため位置調整は行いません。");
+                return;
+            }
+
+            Transform held = heldInteractable.transform;
+            Transform pourOrigin = FindPourOrigin(held);
+            if (pourOrigin == null)
+            {
+                Debug.LogWarning("[DesktopTest] P: 注ぎ口（PourOrigin）が解決できないため位置調整を中止します。");
+                return;
+            }
+
+            pourAlignTarget = ResolvePourTargetReceiver();
+            pourAlignHeld = heldInteractable;
+            Vector3 receiverPosition = pourAlignTarget != null
+                ? pourAlignTarget.position
+                : ResolveWaterReceiverTopPosition();
+            Vector3 target = receiverPosition + new Vector3(0f, k_PourHoverHeight, 0f);
+
+            // 保持物はカメラ子ハンドに追従するので、リグを差分だけ動かせば PourOrigin は目標点へ一致する。
+            Vector3 before = pourOrigin.position;
+            Vector3 offset = before - target;
+            transform.position -= offset;
+
+            Debug.Log("[DesktopTest] P: リグ移動 移動量=" + FormatVector(-offset) +
+                      " 移動前 PourOrigin=" + FormatVector(before) +
+                      " 目標（受け口の真上0.35m）=" + FormatVector(target) +
+                      " 受け口=" + FormatVector(receiverPosition));
+
+            // 保持物の位置はオブジェクト自身の Update（ハンド追従）で更新されるため、
+            // 移動後の実測は 1 フレーム後に取る。
+            StartCoroutine(LogPourAlignmentAfterFrame());
+        }
+
+        /// <summary>
+        /// P の整列を毎フレーム維持する。保持物の注ぎ口が整列先の真上
+        /// k_PourHoverHeight に留まるよう、ずれた分だけリグを補正する。
+        /// 注水姿勢（R）が有効で、P を押したときと同じ物を保持している間だけ働く。
+        /// </summary>
+        void MaintainPourAlignment()
+        {
+            if (pourAlignTarget == null || heldInteractable == null) return;
+            if (heldInteractable != pourAlignHeld) return;
+
+            Transform pourOrigin = FindPourOrigin(heldInteractable.transform);
+            if (pourOrigin == null) return;
+
+            Vector3 target = pourAlignTarget.position + new Vector3(0f, k_PourHoverHeight, 0f);
+            Vector3 offset = pourOrigin.position - target;
+            if (offset.sqrMagnitude > 1e-6f)
+            {
+                transform.position -= offset;
+            }
+        }
+
+        /// <summary>P の移動結果（PourOrigin の実測・受け口との距離）を次フレームで出力する。</summary>
+        IEnumerator LogPourAlignmentAfterFrame()
+        {
+            yield return null;
+
+            if (heldInteractable == null)
+            {
+                Debug.Log("[DesktopTest] P: 保持が解除されたため移動後の計測は行いません。");
+                yield break;
+            }
+
+            Transform held = heldInteractable.transform;
+            Transform pourOrigin = FindPourOrigin(held);
+            Vector3 pourPosition = pourOrigin != null ? pourOrigin.position : held.position;
+            Vector3 receiverPosition = ResolveWaterReceiverTopPosition();
+            float horizontal = Vector2.Distance(new Vector2(pourPosition.x, pourPosition.z),
+                                                new Vector2(receiverPosition.x, receiverPosition.z));
+            float heightDiff = pourPosition.y - receiverPosition.y;
+
+            Debug.Log("[DesktopTest] P: 移動後 PourOrigin=" + FormatVector(pourPosition) +
+                      " 受け口=" + FormatVector(receiverPosition) +
+                      " 水平距離=" + horizontal.ToString("F3") + "m" +
+                      " 高さ差=" + heightDiff.ToString("F3") + "m");
+        }
+
+        /// <summary>保持物の子 "PourOrigin"（無ければ保持物自身）を返す。</summary>
+        static Transform FindPourOrigin(Transform held)
+        {
+            if (held == null) return null;
+            Transform pourOrigin = held.Find("PourOrigin");
+            return pourOrigin != null ? pourOrigin : held;
+        }
+
+        /// <summary>
+        /// WaterReceiver_Top のワールド座標。実行時に名前で検索し、無ければフォールバック定数を使う。
+        /// </summary>
+        Vector3 ResolveWaterReceiverTopPosition()
+        {
+            if (pourAlignTarget != null) return pourAlignTarget.position;
+
+            Transform receiver = FindWaterReceiverTop();
+            if (receiver != null) return receiver.position;
+
+            Debug.LogWarning("[DesktopTest] P: WaterReceiver_Top が見つからないためフォールバック座標 " +
+                             FormatVector(k_WaterReceiverTopFallback) + " を使用します。");
+            return k_WaterReceiverTopFallback;
+        }
+
+        Transform FindWaterReceiverTop()
+        {
+            if (cachedWaterReceiverTop != null) return cachedWaterReceiverTop;
+
+            GameObject found = GameObject.Find(k_WaterReceiverTopName);
+            if (found != null)
+            {
+                cachedWaterReceiverTop = found.transform;
+                return cachedWaterReceiverTop;
+            }
+
+            // GameObject.Find は非アクティブを拾わないので、念のため総当たりでも探す
+            foreach (Transform candidate in FindObjectsByType<Transform>(FindObjectsInactive.Include,
+                         FindObjectsSortMode.None))
+            {
+                if (candidate.name != k_WaterReceiverTopName) continue;
+                cachedWaterReceiverTop = candidate;
+                return cachedWaterReceiverTop;
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// [PourDiag] 診断ログ。PourableContainer.FindReceiver と同じ SphereCast 条件をここで再現する
+        /// （PourableContainer.cs は変更しない）。
+        /// </summary>
+        void LogPourDiag()
+        {
+            if (heldInteractable == null) return;
+
+            Transform held = heldInteractable.transform;
+
+            // 1) 保持物の傾き（up と鉛直のなす角）
+            float tiltDeg = Vector3.Angle(held.up, Vector3.up);
+
+            // 2) FindReceiver と同条件の SphereCast（半径 0.045m / 距離 0.60m / 全層 / トリガー含む）
+            Transform pourOrigin = FindPourOrigin(held);
+            Vector3 castStart = pourOrigin != null ? pourOrigin.position : held.position;
+            string castInfo;
+            if (Physics.SphereCast(castStart, 0.045f, Vector3.down, out RaycastHit hit, 0.60f,
+                    ~0, QueryTriggerInteraction.Collide))
+            {
+                string hitName = hit.collider != null ? hit.collider.gameObject.name : "null";
+                WaterReceiver receiver = hit.collider != null
+                    ? hit.collider.GetComponentInParent<WaterReceiver>()
+                    : null;
+                string receiverName = receiver != null ? receiver.gameObject.name : "none";
+                bool isTop = receiver != null && receiver.gameObject.name == k_WaterReceiverTopName;
+                castInfo = "hit=" + hitName + " receiver=" + receiverName + " isTop=" + isTop;
+            }
+            else
+            {
+                castInfo = "hit=none";
+            }
+
+            // 3) 保持物の水量
+            string heldWater = "n/a";
+            WaterContainerState heldState = held.GetComponentInParent<WaterContainerState>();
+            if (heldState != null) heldWater = heldState.waterAmount.ToString("F3");
+
+            // 4) 受けビーカーの水量（毎回検索）
+            string beakerWater = "n/a";
+            GameObject beakerObject = GameObject.Find(k_ReceivingBeakerName);
+            if (beakerObject != null)
+            {
+                WaterContainerState beakerState = beakerObject.GetComponentInParent<WaterContainerState>();
+                if (beakerState != null) beakerWater = beakerState.waterAmount.ToString("F3");
+            }
+
+            // 5) R の注水姿勢
+            Debug.Log("[PourDiag] item=" + heldName +
+                      " tilt=" + tiltDeg.ToString("F1") + "deg" +
+                      " pourPose=" + (pourPoseActive ? "ON" : "OFF") +
+                      " " + castInfo +
+                      " heldWater=" + heldWater +
+                      " beaker=" + beakerWater);
+        }
+
+        static string FormatVector(Vector3 v)
+        {
+            return "(" + v.x.ToString("F3") + ", " + v.y.ToString("F3") + ", " + v.z.ToString("F3") + ")";
         }
 
         void UpdateHoverAndClick(bool clicked)

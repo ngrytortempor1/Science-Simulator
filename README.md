@@ -44,9 +44,9 @@
 
 | プラットフォーム | ファイル名・配置場所 | ファイルサイズ | SHA-256 | 備考 |
 | --- | --- | --- | --- | --- |
-| Android（Meta Quest 3S スタンドアロン） | `Releases/ScienceSimulator-v0.1.0.apk` | 51,748,317 bytes（49.35 MB） | `1595A20876263FF281DACEBF09AD335B4C27DBA436FB3F2FE47B701C498E75F2` | アプリ ID：`jp.oshuspace.planetsurvivalvr` |
-| Windows（PC VR / OpenXR） | `Releases/ScienceSimulator-v0.1.0-Windows.zip` | 45,734,621 bytes（約 43.6 MB） | `F7F6BB755237B10DD5ECFF5ABD1A4FAAE661E0BDF52890EC7D69E41EF922E91C` | `ScienceSimulator.exe`、`ScienceSimulator_Data` 等一式を収録 |
-| Windows（デスクトップ確認用 / 非 XR） | `Releases/ScienceSimulator-v0.1.0-WindowsDesktop.zip` | 46,071,428 bytes（約 43.9 MB） | `409764EE5F00C88A738837F46734B97861CF7D7BF2540FBCDACF69C4F700FE9B` | `ScienceSimulatorDesktop.exe`、`ScienceSimulatorDesktop_Data` 等一式を収録。VR ヘッドセット無しでの確認用（XR Device Simulator 使用） |
+| Android（Meta Quest 3S スタンドアロン） | `Releases/ScienceSimulator-v0.1.0.apk` | 51,821,805 bytes（49.42 MB） | `16B6270264931ED3755E9BCED5C05E4F49877608C9CD11626BAD6173966CFB42` | アプリ ID：`jp.oshuspace.planetsurvivalvr` |
+| Windows（PC VR / OpenXR） | `Releases/ScienceSimulator-v0.1.0-Windows.zip` | 45,763,304 bytes（約 43.64 MB） | `3A2A435FD93A6331540D20E715F373FF3787D2AD1D393A297CBDDC61CD616362` | `ScienceSimulator.exe`、`ScienceSimulator_Data` 等一式を収録 |
+| Windows（デスクトップ確認用 / 非 XR） | `Releases/ScienceSimulator-v0.1.0-WindowsDesktop.zip` | 46,100,276 bytes（約 43.96 MB） | `069D65BA2BE38C2529092085A74CE90D5F25D556C3E91983E968B0C80E237567` | `ScienceSimulatorDesktop.exe`、`ScienceSimulatorDesktop_Data` 等一式を収録。VR ヘッドセット無しでの確認用（XR Device Simulator 使用） |
 
 > **デスクトップ確認用 Windows 版の位置づけ**：VR ヘッドセット無しで Windows PC の画面上で起動・操作確認をするための確認用ビルドです。XR（OpenXR）は起動せず、XR Device Simulator（マウス／キーボードで HMD と両コントローラを模擬する仕組み）で操作します。正式な体験用は Meta Quest 3S スタンドアロン版および Windows PC VR 版であり、本ビルドはあくまで確認用です。
 
@@ -62,6 +62,19 @@
 1. `Releases/ScienceSimulator-v0.1.0-WindowsDesktop.zip` を任意のフォルダに展開します。
 2. 展開したフォルダ内の `ScienceSimulatorDesktop.exe` を起動します（VR ヘッドセットや Quest Link / Air Link の接続は不要です）。
 3. 起動後は、XR Device Simulator を使いマウス／キーボードで HMD と両コントローラを模擬して操作します。
+
+### デスクトップ版の簡易操作
+
+- クリックでカーソルロック
+- マウスで視点移動
+- WASD／矢印キーで移動（Shift で速く移動）
+- 中央の照準を合わせて左クリックでボタンを押す・物をつかむ・離す
+- Esc でカーソル解放
+- 数字キー 1／2／3 でコンソール前／作業台前／資材エリアへ移動
+
+## チュートリアル
+
+ミッション開始後は、字幕ガイドと誘導マーカー・ハイライトが手順を案内します。音声ナビは今後追加予定です。
 
 リリース内容の詳細は [`docs/RELEASE_NOTES_v0.1.0.md`](./docs/RELEASE_NOTES_v0.1.0.md)、その他ドキュメントの一覧は [`docs/INDEX.md`](./docs/INDEX.md) を参照してください。
 

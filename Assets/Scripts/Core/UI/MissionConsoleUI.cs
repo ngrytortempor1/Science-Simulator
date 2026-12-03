@@ -299,6 +299,15 @@ namespace PlanetSurvival.Core.UI
             primaryButton.onClick.AddListener(action);
         }
 
+        /// <summary>
+        /// primaryButton に現在割り当てられている onClick リスナーをそのまま発火する
+        /// （デスクトップ検証支援キー用。状態の直接書き換えは行わない）。
+        /// </summary>
+        public void InvokePrimaryButton()
+        {
+            if (primaryButton != null) primaryButton.onClick.Invoke();
+        }
+
         private void HandlePrimaryStart()
         {
             if (missionManager != null) missionManager.ConfirmStartMission();
@@ -457,6 +466,11 @@ namespace PlanetSurvival.Core.UI
             {
                 footerText = CreateText(root, "FooterText", rowFontSize * 0.9f, TextAlignmentOptions.Right,
                     new Vector2(0.36f, 0.12f), new Vector2(0.70f, 0.20f));
+                // FooterText の rect は PrimaryButton（y 0.08–0.20）の上部 2/3 と重なり、
+                // 後に生成されるためレイキャスト最前面になる。TMP_Text の既定 raycastTarget=true
+                // だと開始ボタンのクリック／ホバーを横取りしてしまうためレイキャスト対象外にする。
+                // （2026-12-03 診断：itest17 で開始ボタンが3回不発になった原因）
+                footerText.raycastTarget = false;
             }
         }
 

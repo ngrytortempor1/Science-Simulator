@@ -34,6 +34,7 @@ using PlanetSurvival.Core.Mission;
 using PlanetSurvival.Core.UI;
 using PlanetSurvival.Effects;
 using PlanetSurvival.Feedback;
+using PlanetSurvival.Guidance;
 using PlanetSurvival.Missions.Chemical;
 using PlanetSurvival.Missions.Gravity;
 using PlanetSurvival.Missions.WaterPurification;
@@ -336,6 +337,7 @@ namespace PlanetSurvival.EditorTools
 
             BuildXrDeviceSimulator(context);
             WireMissionFlow(context);
+            BuildGuidanceSystem(context);
 
             EditorSceneManager.MarkSceneDirty(scene);
             EditorSceneManager.SaveScene(scene, k_ScenePath);
@@ -666,6 +668,12 @@ namespace PlanetSurvival.EditorTools
             context.Workbench = workbenchRoot.transform;
 
             LoadModelOrFallback("lab_workbench", SizeLabWorkbench, workbenchRoot.transform);
+
+            // FBX モデルにはコライダが無く、Rigidbody 付きの小物（受けビーカー等）が
+            // 作業台をすり抜けて床まで落ちてしまうため、天板を含む箱コライダを持たせる。
+            // 箱の上面がちょうど k_WorkbenchTopY（= SizeLabWorkbench.y）の高さになる。
+            EnsureBoxCollider(workbenchRoot, new Vector3(0f, SizeLabWorkbench.y * 0.5f, 0f),
+                SizeLabWorkbench, false);
         }
 
         // =====================================================================
@@ -696,12 +704,15 @@ namespace PlanetSurvival.EditorTools
             context.SandSocket = sandSocket;
             context.GravelSocket = gravelSocket;
 
-            // ろ過筒上部の WaterReceiver（中心 (0, 0.400, 0) / 半径 0.065）
+            // ろ過筒上部の WaterReceiver（中心 (0, 0.400, 0) / 検出ボリュームは上方に伸ばした縦長カプセル）
             var receiverObject = new GameObject("WaterReceiver_Top");
             receiverObject.transform.SetParent(unitObject.transform, false);
             receiverObject.transform.localPosition = new Vector3(0f, k_FilterTopReceiverY, 0f);
-            var receiverCollider = receiverObject.AddComponent<SphereCollider>();
-            receiverCollider.radius = k_FilterTopReceiverRadius;
+            var receiverCollider = receiverObject.AddComponent<CapsuleCollider>();
+            receiverCollider.direction = 1; // Y 軸方向
+            receiverCollider.center = new Vector3(0f, 0.140f, 0f);
+            receiverCollider.radius = 0.11f;
+            receiverCollider.height = 0.36f;
             receiverCollider.isTrigger = true;
             var receiver = receiverObject.AddComponent<WaterReceiver>();
             context.FilterTopReceiver = receiver;
@@ -923,7 +934,19 @@ namespace PlanetSurvival.EditorTools
             FilterLayerItem gravel = CreateFilterLayerItem("FilterGravel", "filter_gravel", SizeFilterGravel,
                 SupplyAreaPosition + new Vector3(0.16f, 0.02f, -0.06f), FilterLayerType.Gravel);
 
+            // ろ過資材にも材質別の把持・離脱音／ハプティクスを付ける（布＝Fabric、砂・小石＝Rock）。
+            AddFeedbackHooks(cloth.gameObject, SurfaceMaterialType.Fabric);
+            AddFeedbackHooks(sand.gameObject, SurfaceMaterialType.Rock);
+            AddFeedbackHooks(gravel.gameObject, SurfaceMaterialType.Rock);
+
             context.FilterItems = new[] { cloth, sand, gravel };
+
+            // 誘導マーカー用の資材エリア中心（既存オブジェクトの位置は変えず、中心に空 GameObject を置く）
+            var supplyArea = new GameObject("MaterialAreaAnchor");
+            supplyArea.transform.SetParent(null);
+            supplyArea.transform.position = SupplyAreaPosition + new Vector3(0.02f, 0.02f, -0.03f);
+            supplyArea.transform.rotation = Quaternion.identity;
+            context.SupplyArea = supplyArea.transform;
         }
 
         sealed class GrabbableContainer
@@ -1276,6 +1299,12 @@ namespace PlanetSurvival.EditorTools
                 new Vector3(0.44f, 0.87f, 0.30f), StationButtonBinder.StationCommand.RecallBall);
             var dollButton = CreateStationButton(buttonRow.transform, "Btn_SpringDollJump",
                 new Vector3(0.62f, 0.87f, 0.30f), StationButtonBinder.StationCommand.SpringDollJump);
+
+            // 重力切替 3 ボタンは button_click を鳴らさない。SE は MissionVfxBridge.HandleGravityChanged が
+            // PlayGravitySwitchCue（gravity_switch・ピッチ変調）で 1 回だけ鳴らす（重複再生の解消）。
+            SetBoolField(earthButton.GetComponent<MissionFeedbackHooks>(), "playPressSound", false);
+            SetBoolField(marsButton.GetComponent<MissionFeedbackHooks>(), "playPressSound", false);
+            SetBoolField(moonButton.GetComponent<MissionFeedbackHooks>(), "playPressSound", false);
 
             // ---- ミッションコントローラ（MissionManager への登録は Start で自己登録する） ----
             var gravityController = stationRoot.AddComponent<GravityMissionController>();
@@ -1913,6 +1942,23 @@ namespace PlanetSurvival.EditorTools
             SetIntField(hooks, "surfaceMaterial", (int)material);
         }
 
+        static void SetBoolField(UnityEngine.Object target, string fieldName, bool value)
+        {
+            if (target == null) return;
+
+            var serialized = new SerializedObject(target);
+            SerializedProperty property = serialized.FindProperty(fieldName);
+            if (property == null)
+            {
+                Debug.LogWarning("[SceneBuilder] シリアライズフィールド '" + fieldName + "' が " +
+                                 target.GetType().Name + " に見つかりません。");
+                return;
+            }
+
+            property.boolValue = value;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+        }
+
         static Texture2D LoadEffectTexture(string fileName)
         {
             string path = k_EffectTextureFolder + "/" + fileName + ".png";
@@ -2016,6 +2062,404 @@ namespace PlanetSurvival.EditorTools
                 SetObjectField(context.ChemicalController, "missionManager", context.MissionManager);
                 SetObjectField(context.ChemicalController, "consoleUI", context.ConsoleUI);
             }
+        }
+
+        // =====================================================================
+        // チュートリアル／動線ナビゲーション Phase 1（字幕のみ・音声なし）
+        // =====================================================================
+
+        /// <summary>
+        /// ガイド基盤（Services/Guide）を生成し、字幕 View / ブリッジ / マネージャと
+        /// 既存ミッション基盤の public 依存を配線する。
+        /// 既存スクリプトは変更せず、購読による接続のみで成立させる（レビュー A-2 / A-3）。
+        /// </summary>
+        static void BuildGuidanceSystem(BuildContext context)
+        {
+            // ---- データアセット（手書き YAML は作らず Editor スクリプト経由：レビュー B-3） ----
+            context.GuideIntroSequence = GuideSequenceAssetBuilder.BuildIntroSequence();
+            context.GuideWaterSequence = GuideSequenceAssetBuilder.BuildWaterPurificationSequence();
+
+            // ---- Services/Guide ルート（シーン直下のサービス置き場を 1 か所に集約する規約） ----
+            // BuildFeedbackServices が先に作るサービス群と同じ階層にぶら下げる。
+            Transform servicesRoot = null;
+            var existingServices = GameObject.Find("Services");
+            if (existingServices != null) servicesRoot = existingServices.transform;
+
+            GameObject guideRoot;
+            if (servicesRoot != null)
+            {
+                guideRoot = servicesRoot.gameObject;
+            }
+            else
+            {
+                guideRoot = new GameObject("Services");
+                guideRoot.transform.SetParent(null);
+                guideRoot.transform.position = Vector3.zero;
+                guideRoot.transform.rotation = Quaternion.identity;
+            }
+
+            var guideChild = new GameObject("Guide");
+            guideChild.transform.SetParent(guideRoot.transform, false);
+
+            // ---- 字幕 View（Canvas は DesktopSubtitleView が実行時に生成する） ----
+            var desktopView = guideChild.AddComponent<DesktopSubtitleView>();
+            context.DesktopSubtitleView = desktopView;
+
+            // ---- 字幕 Presenter ----
+            var presenter = guideChild.AddComponent<SubtitlePresenter>();
+            SetObjectField(presenter, "desktopView", desktopView);
+            context.SubtitlePresenter = presenter;
+
+            // ---- ミッションイベント・ブリッジ ----
+            var bridge = guideChild.AddComponent<MissionEventBridge>();
+            context.GuideBridge = bridge;
+
+            SetObjectField(bridge, "missionManager", context.MissionManager);
+            SetObjectField(bridge, "missionController", context.MissionController);
+            SetObjectField(bridge, "filtrationUnit", context.Filtration);
+            SetObjectField(bridge, "distillationUnit", context.Distillation);
+            SetObjectField(bridge, "muddyWaterBottle", context.BottleGrab);
+
+            SetObjectField(bridge, "clothSocket", context.ClothSocket);
+            SetObjectField(bridge, "sandSocket", context.SandSocket);
+            SetObjectField(bridge, "gravelSocket", context.GravelSocket);
+
+            if (context.FilterItems != null && context.FilterItems.Length > 0)
+            {
+                var items = new UnityEngine.Object[context.FilterItems.Length];
+                for (int i = 0; i < context.FilterItems.Length; i++) items[i] = context.FilterItems[i];
+                SetObjectArrayField(bridge, "filterLayerItems", items);
+            }
+
+            // ---- ガイドの司令塔 ----
+            var guide = guideChild.AddComponent<GuideManager>();
+            context.Guide = guide;
+
+            SetObjectField(guide, "introSequence", context.GuideIntroSequence);
+            SetObjectField(guide, "waterSequence", context.GuideWaterSequence);
+            SetObjectField(guide, "bridge", bridge);
+            SetObjectField(guide, "missionManager", context.MissionManager);
+            SetObjectField(guide, "subtitlePresenter", presenter);
+            SetObjectField(guide, "guideTargetConsole", context.Console);
+
+            // ---- Phase 2（視覚誘導）: マーカー類の配線とアンカー配置 ----
+            GuidanceSceneBuilder.BuildMarkers(guideChild.transform, guide);
+
+            // ---- ガイド音声（Phase 3）: Services/Guide に GuideAudioPlayer を追加し guideAudioPlayerHost へ配線 ----
+            GuidanceSceneBuilder.BuildAudioPlayer(guideChild.transform, guide);
+            BuildGuidanceAnchors(context);
+
+            Debug.Log("[SceneBuilder] ガイド基盤を配線しました: Services/Guide（GuideManager / MissionEventBridge / " +
+                      "SubtitlePresenter / DesktopSubtitleView） / シーケンス 2 件 / ソケット 3 本 / " +
+                      "FiltrationUnit・DistillationUnit・FilterLayerItem・泥水ボトル / " +
+                      "視覚誘導（WaypointMarkerController / HighlightController / OffscreenIndicator） / " +
+                      "ガイド音声（GuideAudioPlayer）");
+        }
+
+        /// <summary>
+        /// Phase 2：GuideTargetAnchor を BuildContext の既存参照へ配置する。
+        /// 既存オブジェクトの position / rotation は変更せず、markerPoint が必要な場合は子 GameObject を追加する。
+        /// 参照が無いものはアンカーを作らず警告ログを出す（データは無理に書き換えない）。
+        /// </summary>
+        static void BuildGuidanceAnchors(BuildContext context)
+        {
+            int placed = 0;
+
+            // ---- Console（LargeStation）: コンソール中央上部。ハイライトは ConsoleCanvas 配下の画面 ----
+            if (context.Console != null)
+            {
+                Transform markerPoint = CreateAnchorMarkerPoint(context.Console, "MarkerPoint_Console",
+                    new Vector3(0f, 1.2f, 0f));
+                Renderer[] screenRenderers = CollectRenderers(context.ConsoleCanvas, "ConsoleScreen");
+                placed += AttachAnchor(context.Console.gameObject, GuidanceSceneBuilder.TargetConsole,
+                    TargetCategory.LargeStation, markerPoint, screenRenderers, "[Console]");
+            }
+            else
+            {
+                Debug.LogWarning("[SceneBuilder] context.Console が未設定のため targetId 'Console' のアンカーを作れません。");
+            }
+
+            // ---- MaterialArea（Area）: 資材エリア（SupplyAreaPosition）の中心 ----
+            if (context.SupplyArea != null)
+            {
+                placed += AttachAnchor(context.SupplyArea.gameObject, GuidanceSceneBuilder.TargetMaterialArea,
+                    TargetCategory.Area, null, new Renderer[0], "[MaterialArea]");
+            }
+            else
+            {
+                Debug.LogWarning("[SceneBuilder] context.SupplyArea が未設定のため 'MaterialArea' のアンカーを作れません。");
+            }
+
+            // ---- FilterTube（LargeStation）: ろ過筒の上部 ----
+            if (context.FilterTube != null)
+            {
+                Transform markerPoint = CreateAnchorMarkerPoint(context.FilterTube, "MarkerPoint_FilterTube",
+                    new Vector3(0f, 0.3f, 0f));
+                placed += AttachAnchor(context.FilterTube.gameObject, GuidanceSceneBuilder.TargetFilterTube,
+                    TargetCategory.LargeStation, markerPoint, new Renderer[0], "[FilterTube]");
+            }
+            else
+            {
+                Debug.LogWarning("[SceneBuilder] context.FilterTube が未設定のため 'FilterTube' のアンカーを作れません。");
+            }
+
+            // ---- FilterTubeOpening（LargeStation）: 投入口（WaterReceiver_Top） ----
+            Transform opening = context.FilterTopReceiver != null
+                ? context.FilterTopReceiver.transform
+                : null;
+            if (opening == null && context.FilterTube != null)
+            {
+                // 投入口 Transform が無い場合はろ過筒の子として markerPoint 用の空オブジェクトを作る
+                opening = CreateAnchorMarkerPoint(context.FilterTube, "MarkerPoint_FilterTubeOpening",
+                    new Vector3(0f, 0.4f, 0f));
+            }
+
+            if (opening != null)
+            {
+                placed += AttachAnchor(opening.gameObject, GuidanceSceneBuilder.TargetFilterTubeOpening,
+                    TargetCategory.LargeStation, null, new Renderer[0], "[FilterTubeOpening]");
+            }
+            else
+            {
+                Debug.LogWarning("[SceneBuilder] ろ過筒の投入口が未設定のため 'FilterTubeOpening' のアンカーを作れません。");
+            }
+
+            // ---- 小物 3 種（SmallItem）: context.FilterItems[0..2] = cloth / sand / gravel ----
+            placed += AttachFilterItemAnchor(context, 0, GuidanceSceneBuilder.TargetItemCloth, "[Item_Cloth]");
+            placed += AttachFilterItemAnchor(context, 1, GuidanceSceneBuilder.TargetItemSand, "[Item_Sand]");
+            placed += AttachFilterItemAnchor(context, 2, GuidanceSceneBuilder.TargetItemPebble, "[Item_Pebble]");
+
+            // ---- Item_MuddyBottle（SmallItem）: 泥水ボトル ----
+            if (context.BottleGrab != null)
+            {
+                Renderer[] renderers = context.BottleGrab.GetComponentsInChildren<Renderer>(true);
+                placed += AttachAnchor(context.BottleGrab.gameObject, GuidanceSceneBuilder.TargetItemMuddyBottle,
+                    TargetCategory.SmallItem, null, renderers, "[Item_MuddyBottle]");
+            }
+            else
+            {
+                Debug.LogWarning("[SceneBuilder] context.BottleGrab が未設定のため 'Item_MuddyBottle' のアンカーを作れません。");
+            }
+
+            // ---- DistillationUnit（LargeStation）: 装置上部 ----
+            if (context.DistillationTransform != null)
+            {
+                Transform markerPoint = CreateAnchorMarkerPoint(context.DistillationTransform,
+                    "MarkerPoint_DistillationUnit", new Vector3(0f, 0.5f, 0f));
+                placed += AttachAnchor(context.DistillationTransform.gameObject,
+                    GuidanceSceneBuilder.TargetDistillationUnit, TargetCategory.LargeStation, markerPoint,
+                    new Renderer[0], "[DistillationUnit]");
+            }
+            else
+            {
+                Debug.LogWarning("[SceneBuilder] context.DistillationTransform が未設定のため " +
+                                 "'DistillationUnit' のアンカーを作れません。");
+            }
+
+            // ---- HeaterPlate（LargeStation）: 加熱プレート ----
+            Transform heater = context.Heater != null ? context.Heater.transform : null;
+            if (heater == null && context.DistillationTransform != null)
+            {
+                heater = FindDescendant(context.DistillationTransform, "HeaterPlate");
+            }
+
+            if (heater != null)
+            {
+                Renderer[] renderers = heater.GetComponentsInChildren<Renderer>(true);
+                placed += AttachAnchor(heater.gameObject, GuidanceSceneBuilder.TargetHeaterPlate,
+                    TargetCategory.LargeStation, null, renderers, "[HeaterPlate]");
+            }
+            else
+            {
+                Debug.LogWarning("[SceneBuilder] 加熱プレートが見つからないため 'HeaterPlate' のアンカーを作れません。");
+            }
+
+            // ---- PowerButton（LargeStation）: 蒸留装置の電源スイッチ ----
+            Transform powerButton = FindPowerButton(context);
+            if (powerButton != null)
+            {
+                Renderer[] renderers = powerButton.GetComponentsInChildren<Renderer>(true);
+                placed += AttachAnchor(powerButton.gameObject, GuidanceSceneBuilder.TargetPowerButton,
+                    TargetCategory.LargeStation, null, renderers, "[PowerButton]");
+            }
+            else
+            {
+                Debug.LogWarning("[SceneBuilder] 蒸留装置の操作スイッチが見つからないため " +
+                                 "'PowerButton' のアンカーを作れません（無理に生成しない）。");
+            }
+
+            // ---- Workbench（LargeStation）: M2/M3 横展開の下地 ----
+            if (context.Workbench != null)
+            {
+                Transform markerPoint = CreateAnchorMarkerPoint(context.Workbench, "MarkerPoint_Workbench",
+                    new Vector3(0f, 1.0f, 0f));
+                placed += AttachAnchor(context.Workbench.gameObject, GuidanceSceneBuilder.TargetWorkbench,
+                    TargetCategory.LargeStation, markerPoint, new Renderer[0], "[Workbench]");
+            }
+            else
+            {
+                Debug.LogWarning("[SceneBuilder] context.Workbench が未設定のため 'Workbench' のアンカーを作れません。");
+            }
+
+            Debug.Log("[SceneBuilder] 視覚誘導アンカーを " + placed + " 件配置しました " +
+                      "（対象: Console / MaterialArea / FilterTube / FilterTubeOpening / Item_Cloth / Item_Sand / " +
+                      "Item_Pebble / Item_MuddyBottle / DistillationUnit / HeaterPlate / PowerButton / Workbench）");
+        }
+
+        /// <summary>ろ過資材（FilterLayerItem）に SmallItem アンカーを付ける。配置できたら 1。</summary>
+        static int AttachFilterItemAnchor(BuildContext context, int index, string targetId, string label)
+        {
+            if (context.FilterItems == null || index >= context.FilterItems.Length ||
+                context.FilterItems[index] == null)
+            {
+                Debug.LogWarning("[SceneBuilder] context.FilterItems[" + index + "] が未設定のため targetId '" +
+                                 targetId + "' のアンカーを作れません。");
+                return 0;
+            }
+
+            FilterLayerItem item = context.FilterItems[index];
+            Renderer[] renderers = item.GetComponentsInChildren<Renderer>(true);
+            return AttachAnchor(item.gameObject, targetId, TargetCategory.SmallItem, null, renderers, label);
+        }
+
+        /// <summary>
+        /// 既存 GameObject へ GuideTargetAnchor を追加し、ID・種別・markerPoint・ハイライト対象を設定する。
+        /// </summary>
+        /// <returns>配置できたら 1、既に同名アンカーがある等で配置しなかったら 0。</returns>
+        static int AttachAnchor(GameObject host, string targetId, TargetCategory category,
+            Transform markerPoint, Renderer[] renderers, string label)
+        {
+            if (host == null) return 0;
+
+            var anchor = host.GetComponent<GuideTargetAnchor>();
+            if (anchor != null && !string.Equals(anchor.TargetId, targetId, StringComparison.Ordinal))
+            {
+                Debug.LogWarning("[SceneBuilder] " + label + " に別 ID の GuideTargetAnchor が既にあるため、" +
+                                 "targetId '" + targetId + "' を設定できません（既存=" + anchor.TargetId + "）。");
+                return 0;
+            }
+
+            if (anchor == null) anchor = host.AddComponent<GuideTargetAnchor>();
+
+            SetTextField(anchor, "targetId", targetId);
+            anchor.SetCategory(category);
+            SetObjectField(anchor, "markerPoint", markerPoint);
+            anchor.SetHighlightRenderers(renderers ?? new Renderer[0]);
+
+            if (renderers == null || renderers.Length == 0)
+            {
+                Debug.LogWarning("[SceneBuilder] " + label + " の highlightRenderers が空です（マーカーのみ表示）。");
+            }
+
+            return 1;
+        }
+
+        /// <summary>
+        /// 親の位置・回転を変えずに markerPoint 用の空 GameObject を子として追加する。
+        /// 同名の子があれば再利用する。
+        /// </summary>
+        static Transform CreateAnchorMarkerPoint(Transform parent, string name, Vector3 localOffset)
+        {
+            if (parent == null) return null;
+
+            Transform existing = parent.Find(name);
+            if (existing != null) return existing;
+
+            var markerPoint = new GameObject(name);
+            markerPoint.transform.SetParent(parent, false);
+            markerPoint.transform.localPosition = localOffset;
+            markerPoint.transform.localRotation = Quaternion.identity;
+            return markerPoint.transform;
+        }
+
+        /// <summary>
+        /// 指定ルート配下の Renderer を集める。preferredName に一致する子があればそれだけを使い、
+        /// 無ければ全 Renderer を返す。
+        /// </summary>
+        static Renderer[] CollectRenderers(Transform root, string preferredName)
+        {
+            if (root == null) return new Renderer[0];
+
+            if (!string.IsNullOrEmpty(preferredName))
+            {
+                var named = new List<Renderer>();
+                Renderer[] all = root.GetComponentsInChildren<Renderer>(true);
+                for (int i = 0; i < all.Length; i++)
+                {
+                    if (all[i] == null) continue;
+                    if (all[i].gameObject.name.IndexOf(preferredName, StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        named.Add(all[i]);
+                    }
+                }
+
+                if (named.Count > 0) return named.ToArray();
+            }
+
+            return root.GetComponentsInChildren<Renderer>(true);
+        }
+
+        /// <summary>
+        /// 蒸留装置の電源スイッチを解決する。BuildDistillationUnit が
+        /// HeaterPlate 配下に "PowerButtonMesh" を生成しているので、それを優先する
+        /// （"Button" / "Switch" を含む名前でも探す）。
+        /// </summary>
+        static Transform FindPowerButton(BuildContext context)
+        {
+            if (context.DistillationTransform == null) return null;
+
+            if (context.HeaterModel != null)
+            {
+                Transform named = FindDescendant(context.HeaterModel, PowerButtonMeshName);
+                if (named != null) return named;
+
+                var pressable = context.HeaterModel.GetComponentInChildren<PressableVRButton>(true);
+                if (pressable != null) return pressable.transform;
+            }
+
+            Transform heaterRoot = context.Heater != null ? context.Heater.transform : context.DistillationTransform;
+            return FindDescendantByNameContains(heaterRoot, "Button", "Switch");
+        }
+
+        /// <summary>名前またはその親の名前に指定語を含む Transform を探す。</summary>
+        static Transform FindDescendantByNameContains(Transform root, params string[] keywords)
+        {
+            if (root == null) return null;
+
+            for (int i = 0; i < root.childCount; i++)
+            {
+                Transform child = root.GetChild(i);
+                if (child == null) continue;
+
+                for (int k = 0; k < keywords.Length; k++)
+                {
+                    if (child.name.IndexOf(keywords[k], StringComparison.OrdinalIgnoreCase) >= 0) return child;
+                    if (root.name.IndexOf(keywords[k], StringComparison.OrdinalIgnoreCase) >= 0) return child;
+                }
+
+                Transform found = FindDescendantByNameContains(child, keywords);
+                if (found != null) return found;
+            }
+
+            return null;
+        }
+
+        /// <summary>シリアライズ文字列フィールドを設定する（既存の SetObjectField の文字列版）。</summary>
+        static void SetTextField(UnityEngine.Object target, string fieldName, string value)
+        {
+            if (target == null) return;
+
+            var serialized = new SerializedObject(target);
+            SerializedProperty property = serialized.FindProperty(fieldName);
+            if (property == null)
+            {
+                Debug.LogWarning("[SceneBuilder] 文字列フィールド '" + fieldName + "' が " +
+                                 target.GetType().Name + " に見つかりません。");
+                return;
+            }
+
+            property.stringValue = value ?? string.Empty;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
         }
 
         // =====================================================================
@@ -3795,6 +4239,15 @@ namespace PlanetSurvival.EditorTools
             return null;
         }
 
+        /// <summary>
+        /// 視覚誘導（Phase 2）の 3 フィールド配線用。既存の SetObjectField をそのまま使う
+        /// （<see cref="GuidanceSceneBuilder"/> から呼べるよう internal の入口だけ用意する）。
+        /// </summary>
+        internal static void SetGuideVisualField(UnityEngine.Object target, string fieldName, UnityEngine.Object value)
+        {
+            SetObjectField(target, fieldName, value);
+        }
+
         static void SetObjectField(UnityEngine.Object target, string fieldName, UnityEngine.Object value)
         {
             if (target == null)
@@ -4107,6 +4560,17 @@ namespace PlanetSurvival.EditorTools
             public AudioPlaybackService AudioService;
             public HapticAudioFeedbackService HapticAudioService;
             public MissionVfxBridge VfxBridge;
+
+            // ---- チュートリアル／動線ナビゲーション Phase 1 ----
+            // ---- チュートリアル Phase 2（視覚誘導のアンカー）----
+            public Transform SupplyArea;
+
+            public GuideSequenceData GuideIntroSequence;
+            public GuideSequenceData GuideWaterSequence;
+            public GuideManager Guide;
+            public MissionEventBridge GuideBridge;
+            public SubtitlePresenter SubtitlePresenter;
+            public DesktopSubtitleView DesktopSubtitleView;
         }
     }
 }

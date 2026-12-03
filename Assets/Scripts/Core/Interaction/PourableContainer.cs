@@ -19,6 +19,10 @@ namespace PlanetSurvival.Core.Interaction
 
         private WaterContainerState containerState;
 
+        // 全ヒット走査用の作業バッファ（毎フレームのアロケーションを避けるため使い回す）
+        private static readonly RaycastHit[] s_CastHits = new RaycastHit[16];
+        private static readonly Collider[] s_OverlapHits = new Collider[16];
+
         // 注ぎ状態イベントの発火間引き（計画 §4.2 / C-2 の最小改変。既存ロジックには影響しない）
         private const float PourStateTiltStep = 0.05f;
         private bool hasReportedPourState;
@@ -114,22 +118,78 @@ namespace PlanetSurvival.Core.Interaction
             OnPourStateChanged(IsPouring, clamped);
         }
 
+        /// <summary>
+        /// 注ぎ口の真下から受け口を探す。ヒットは距離順に全件走査し、
+        /// 最初に <see cref="WaterReceiver"/> へ解決できたものを採用する（1 件目が資材やソケットでも不発にしない）。
+        /// 続けて、注ぎ口が受け口球に触れている（SphereCast の開始重なりで検出されない）ケースを
+        /// 同じ半径の重なり判定で拾う。半径・距離・流量などの数値は変更しない。
+        /// </summary>
         private WaterReceiver FindReceiver()
         {
             var origin = pourOrigin != null ? pourOrigin : transform;
-            if (!Physics.SphereCast(origin.position, pourCastRadius, Vector3.down, out RaycastHit hit,
-                    pourCastDistance, receiverLayerMask, QueryTriggerInteraction.Collide))
+
+            int count = Physics.SphereCastNonAlloc(origin.position, pourCastRadius, Vector3.down, s_CastHits,
+                pourCastDistance, receiverLayerMask, QueryTriggerInteraction.Collide);
+
+            SortHitsByDistance(count);
+
+            for (int i = 0; i < count; i++)
             {
-                return null;
+                var hit = s_CastHits[i];
+                if (hit.collider == null) continue;
+
+                var receiver = ResolveReceiver(hit.collider);
+                if (receiver != null) return receiver;
             }
 
-            var receiver = hit.collider != null ? hit.collider.GetComponentInParent<WaterReceiver>() : null;
+            // SphereCast は「開始位置で球が重なっているコライダ」を返さないため、
+            // 注ぎ口が受け口に触れているフレームはここで拾う。
+            int overlapCount = Physics.OverlapSphereNonAlloc(origin.position, pourCastRadius, s_OverlapHits,
+                receiverLayerMask, QueryTriggerInteraction.Collide);
+
+            for (int i = 0; i < overlapCount; i++)
+            {
+                var collider = s_OverlapHits[i];
+                if (collider == null) continue;
+
+                var receiver = ResolveReceiver(collider);
+                if (receiver != null) return receiver;
+            }
+
+            return null;
+        }
+
+        /// <summary>コライダから受け口を解決する。自分自身・親子関係にある相手は除外する。</summary>
+        private WaterReceiver ResolveReceiver(Collider collider)
+        {
+            if (collider == null) return null;
+
+            var receiver = collider.GetComponentInParent<WaterReceiver>();
             if (receiver == null) return null;
 
             var receiverTransform = receiver.transform;
             if (receiverTransform.IsChildOf(transform) || transform.IsChildOf(receiverTransform)) return null;
 
             return receiver;
+        }
+
+        /// <summary>SphereCastNonAlloc の結果を距離の昇順に並べ替える（件数は最大 16 件）。</summary>
+        private static void SortHitsByDistance(int count)
+        {
+            for (int i = 1; i < count; i++)
+            {
+                RaycastHit current = s_CastHits[i];
+                float currentDistance = current.distance;
+                int j = i - 1;
+
+                while (j >= 0 && s_CastHits[j].distance > currentDistance)
+                {
+                    s_CastHits[j + 1] = s_CastHits[j];
+                    j--;
+                }
+
+                s_CastHits[j + 1] = current;
+            }
         }
 
         private void UpdatePourParticles()

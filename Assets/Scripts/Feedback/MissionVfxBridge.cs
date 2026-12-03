@@ -67,6 +67,9 @@ namespace PlanetSurvival.Feedback
         /// <summary>ヒーター発光のランプアップ秒数（設計 3-1「起動 1.5s でランプアップ」）。</summary>
         const float k_HeaterRampSeconds = 1.5f;
 
+        /// <summary>ろ過の泡音（filter_bubbling）を鳴らし続ける秒数。滴下 VFX の継続時間に合わせる。</summary>
+        const float k_FilterBubblingSeconds = 0.6f;
+
         [Header("M1 参照")]
         [SerializeField] FiltrationUnit filtrationUnit = null;
         [SerializeField] DistillationUnit distillationUnit = null;
@@ -112,11 +115,14 @@ namespace PlanetSurvival.Feedback
         MaterialPropertyBlock m_FramePropertyBlock;
         Coroutine m_ExhaustFadeRoutine;
         Coroutine m_BeakerShakeRoutine;
+        Coroutine m_FilterBubblingRoutine;
         float m_DistillElapsed;
         float m_LastDripSplashTime = -100f;
         bool m_WasDistilling;
         bool m_SteamActive;
         bool m_BubbleActive;
+        float m_DistillStartTime = -1f;
+        bool m_DistillStartedMeasured;
 
         void Awake()
         {
@@ -130,6 +136,7 @@ namespace PlanetSurvival.Feedback
             SubscribePourSources();
 
             if (filtrationUnit != null) filtrationUnit.OnFiltrationTargetReached += HandleFiltrationTargetReached;
+            if (filtrationUnit != null) filtrationUnit.OnWaterFiltered += PlayFilterBubbling;
             if (heaterPlate != null) heaterPlate.OnPowerButtonPressed += HandleHeaterPowerPressed;
             if (throwStation != null) throwStation.OnTargetHit += HandleTargetHit;
             if (gravityFieldManager != null) gravityFieldManager.OnGravityChanged += HandleGravityChanged;
@@ -156,6 +163,7 @@ namespace PlanetSurvival.Feedback
             UnsubscribePourSources();
 
             if (filtrationUnit != null) filtrationUnit.OnFiltrationTargetReached -= HandleFiltrationTargetReached;
+            if (filtrationUnit != null) filtrationUnit.OnWaterFiltered -= PlayFilterBubbling;
             if (heaterPlate != null) heaterPlate.OnPowerButtonPressed -= HandleHeaterPowerPressed;
             if (throwStation != null) throwStation.OnTargetHit -= HandleTargetHit;
             if (gravityFieldManager != null) gravityFieldManager.OnGravityChanged -= HandleGravityChanged;
@@ -288,6 +296,64 @@ namespace PlanetSurvival.Feedback
             if (splashFiltration != null) splashFiltration.Stop();
         }
 
+        /// <summary>
+        /// ろ過筒へ水が通った時に、滴下 VFX と同じ継続時間だけ泡音ループを鳴らす
+        /// （<see cref="k_FilterBubblingSeconds"/> 経過で必ず停止する）。
+        /// </summary>
+        void PlayFilterBubbling()
+        {
+            var feedback = HapticAudioFeedbackService.Instance;
+            if (feedback == null) return;
+
+            Vector3 position = filtrationUnit != null ? filtrationUnit.transform.position : transform.position;
+            feedback.StartFilterBubblingLoop(position);
+
+            if (!isActiveAndEnabled) return;
+
+            if (m_FilterBubblingRoutine != null) StopCoroutine(m_FilterBubblingRoutine);
+            m_FilterBubblingRoutine = StartCoroutine(StopFilterBubblingAfterDelay());
+        }
+
+        IEnumerator StopFilterBubblingAfterDelay()
+        {
+            yield return new WaitForSeconds(k_FilterBubblingSeconds);
+
+            m_FilterBubblingRoutine = null;
+
+            var feedback = HapticAudioFeedbackService.Instance;
+            if (feedback != null) feedback.StopFilterBubblingLoop();
+        }
+
+        /// <summary>
+        /// 加熱系の継続 SE を停止する（heater_hum / boiling）。
+        /// </summary>
+        static void StopHeatingSounds()
+        {
+            var feedback = HapticAudioFeedbackService.Instance;
+            if (feedback == null) return;
+
+            feedback.StopHeaterHumLoop();
+            feedback.StopBoilingLoop();
+        }
+
+        /// <summary>
+        /// 加熱の唸り（heater_hum）を、加熱開始から <see cref="k_HeaterRampSeconds"/> の間だけループ再生する。
+        /// </summary>
+        void UpdateHeaterHumLoop()
+        {
+            var feedback = HapticAudioFeedbackService.Instance;
+            if (feedback == null) return;
+
+            if (m_DistillElapsed >= k_HeaterRampSeconds)
+            {
+                feedback.StopHeaterHumLoop();
+                return;
+            }
+
+            Vector3 position = heaterPlate != null ? heaterPlate.transform.position : transform.position;
+            feedback.StartHeaterHumLoop(position);
+        }
+
         void HandleHeaterPowerPressed()
         {
             // 設計 3-1: ヒーター ON で HeaterGlowEffect.Play()（強度は 1.5s でランプアップ）
@@ -320,6 +386,9 @@ namespace PlanetSurvival.Feedback
             float ratio = Mathf.Clamp01(m_DistillElapsed / DistillationDurationSeconds);
             float temp = Mathf.Lerp(DistillationMinTemp, DistillationMaxTemp, ratio);
 
+            // heater_hum: 加熱開始から 1.5s（HeaterGlowEffect のランプアップと同区間）だけループ再生
+            UpdateHeaterHumLoop();
+
             // HeaterGlowEffect: 起動 1.5s で 0 → 1 へランプアップ
             if (heaterGlowPlate != null)
             {
@@ -336,6 +405,10 @@ namespace PlanetSurvival.Feedback
                     {
                         m_SteamActive = true;
                         steamFlask.Play();
+
+                        // steam_hiss: 蒸気が出始めた瞬間に 1 回だけ鳴らす
+                        var feedback = HapticAudioFeedbackService.Instance;
+                        if (feedback != null) feedback.PlaySteamHiss(steamFlask.transform.position);
                     }
 
                     steamFlask.SetIntensity(Mathf.InverseLerp(SteamTempThreshold, DistillationMaxTemp, temp));
@@ -356,6 +429,10 @@ namespace PlanetSurvival.Feedback
                     {
                         m_BubbleActive = true;
                         bubbleFlask.Play();
+
+                        // boiling: 泡立ち始めたら沸騰音ループを開始（加熱終了・リセットで停止）
+                        var feedback = HapticAudioFeedbackService.Instance;
+                        if (feedback != null) feedback.StartBoilingLoop(bubbleFlask.transform.position);
                     }
 
                     bubbleFlask.SetIntensity(Mathf.InverseLerp(BubbleTempThreshold, DistillationMaxTemp, temp));
@@ -383,6 +460,8 @@ namespace PlanetSurvival.Feedback
         {
             m_SteamActive = false;
             m_BubbleActive = false;
+
+            StopHeatingSounds();
 
             if (heaterGlowPlate != null) heaterGlowPlate.Stop();
             if (steamFlask != null) steamFlask.Stop();
@@ -429,15 +508,18 @@ namespace PlanetSurvival.Feedback
         {
             ApplyGravityFrameColor(type);
 
-            var audio = AudioPlaybackService.Instance;
-            if (audio == null) return;
+            var feedback = HapticAudioFeedbackService.Instance;
+            if (feedback == null) return;
 
             // 設計 1-1 / 1-4: 重力値に応じてピッチ変調（低重力ほど高音）
             float pitch = Mathf.Lerp(1.15f, 0.95f,
                 Mathf.InverseLerp(GravityPresets.MoonAcceleration, GravityPresets.EarthAcceleration, acceleration));
 
+            // 押下した手のコントローラーは OnGravityChanged(type, acceleration) の引数に無いため特定できない。
+            // ハプティクスは重力ボタンの MissionFeedbackHooks（playPressSound = false でも PlayHaptic は実行）が
+            // 押下した手へ既に与えているので、ここでは controller = null で SE のみを鳴らす。
             Vector3 position = gravityConsoleFrame != null ? gravityConsoleFrame.transform.position : transform.position;
-            audio.PlayOneShot(audio.GravitySwitch, position, pitch, 0.9f);
+            feedback.PlayGravitySwitchCue(null, position, pitch);
         }
 
         void ApplyGravityFrameColor(GravityType type)
@@ -592,14 +674,32 @@ namespace PlanetSurvival.Feedback
 
         void HandleStateChanged(MissionState previousState, MissionState newState)
         {
-            if (newState == MissionState.Completed && completedSparkle != null)
+            if (newState == MissionState.Completed)
             {
-                completedSparkle.SetIntensity(CompletedSparkleIntensity);
-                completedSparkle.Play();
+                if (completedSparkle != null)
+                {
+                    completedSparkle.SetIntensity(CompletedSparkleIntensity);
+                    completedSparkle.Play();
+                }
+
+                // 全ミッション共通の完了ファンファーレ（mission_complete.wav）。
+                // M1 は PureWaterCelebrationSequence が純水完成（蒸留完了＝Result 遷移）で同じ SE を
+                // 鳴らしているため、Result → Completed では二重再生を避けて鳴らさない。
+                if (previousState != MissionState.Result) PlayCompletionFanfare();
+
                 return;
             }
 
             if (newState == MissionState.Idle) ResetVfxState();
+        }
+
+        void PlayCompletionFanfare()
+        {
+            var feedback = HapticAudioFeedbackService.Instance;
+            if (feedback == null) return;
+
+            Vector3 position = completedSparkle != null ? completedSparkle.transform.position : transform.position;
+            feedback.PlayFanfare(position);
         }
 
         void ResetVfxState()
@@ -608,6 +708,12 @@ namespace PlanetSurvival.Feedback
             {
                 StopCoroutine(m_ExhaustFadeRoutine);
                 m_ExhaustFadeRoutine = null;
+            }
+
+            if (m_FilterBubblingRoutine != null)
+            {
+                StopCoroutine(m_FilterBubblingRoutine);
+                m_FilterBubblingRoutine = null;
             }
 
             m_DistillElapsed = 0f;
@@ -620,8 +726,10 @@ namespace PlanetSurvival.Feedback
             if (pourStreamBeaker != null) pourStreamBeaker.Stop();
             if (splashFiltration != null) splashFiltration.Stop();
 
+            // 継続 SE の停止＋reset.wav の再生はこの 1 箇所に集約する
+            // （MissionManager.ResetAll は UpdateStepForState 経由で Idle 遷移を起こす）。
             var feedback = HapticAudioFeedbackService.Instance;
-            if (feedback != null) feedback.StopAllContinuous();
+            if (feedback != null) feedback.PlayResetAndStopContinuous(transform.position);
         }
     }
 }

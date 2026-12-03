@@ -3,12 +3,18 @@ using System.Collections.Generic;
 using PlanetSurvival.Core.Data;
 using PlanetSurvival.Core.Interaction;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 namespace PlanetSurvival.Core.Mission
 {
     /// <summary>
     /// ミッションの状態機械・イベント配信・全体リセットを担う。ミッション固有ロジックは持たない。
     /// </summary>
+    /// <remarks>
+    /// Feedback（<c>PlanetSurvival.Feedback</c>）の型は明示的に参照しない。SceneBuilder が本コンポーネントより
+    /// 先に FeedbackServices を生成する前提を崩さないよう、名前一致の <see cref="FindFirstObjectByType{T}()"/> で
+    /// 実行時に解決し、取得できた場合のみ SE を鳴らす（Feedback 型が存在しないビルドでもコンパイルは通る）。
+    /// </remarks>
     public class MissionManager : MonoBehaviour
     {
         [SerializeField] private MissionRegistry missionRegistry;
@@ -21,6 +27,9 @@ namespace PlanetSurvival.Core.Mission
         private MissionStepData currentStep;
         private int currentStepIndex = -1;
 
+        /// <summary>Feedback の SE サービス名（名前一致解決用。Feedback 型は参照しない）。</summary>
+        private const string FeedbackServiceTypeName = "HapticAudioFeedbackService";
+
         /// <summary>ミッション選択時（isImplemented == false のプレビュー時も含む）。</summary>
         public event Action<MissionData> OnMissionSelected;
 
@@ -29,6 +38,9 @@ namespace PlanetSurvival.Core.Mission
 
         /// <summary>現在ステップ変更時 (stepData, stepIndex)。ステップが無い場合は (null, -1)。</summary>
         public event Action<MissionStepData, int> OnStepChanged;
+
+        /// <summary>ステップ完了時 (completedStepId)。AdvanceStep で実際に完了が記録されたステップのみ通知する。</summary>
+        public event Action<string> OnStepCompleted;
 
         /// <summary>全リセット完了時。</summary>
         public event Action OnSessionReset;
@@ -137,7 +149,12 @@ namespace PlanetSurvival.Core.Mission
 
             int completedIndex = FindStepIndex(completedStepId);
             if (completedIndex < 0) completedIndex = currentStepIndex;
-            if (completedIndex >= 0) MarkCompleted(completedIndex);
+            if (completedIndex >= 0)
+            {
+                MarkCompleted(completedIndex);
+                if (OnStepCompleted != null) OnStepCompleted(steps[completedIndex].stepId);
+                PlayStepSuccessSound();
+            }
 
             int nextIndex = FindNextIncompleteStep(completedIndex, steps);
             if (nextIndex < 0)
@@ -213,6 +230,49 @@ namespace PlanetSurvival.Core.Mission
             SetCurrentStep(-1);
 
             if (OnSessionReset != null) OnSessionReset();
+        }
+
+        /// <summary>
+        /// ステップ完了音（success_chime）を鳴らす。Feedback の SE サービスが未配置・未初期化なら何もしない。
+        /// </summary>
+        private void PlayStepSuccessSound()
+        {
+            var feedback = FindFeedbackServiceInLoadedScenes();
+            if (feedback == null) return;
+
+            var playStepSuccess = feedback.GetType().GetMethod("PlayStepSuccess");
+            if (playStepSuccess == null) return;
+
+            playStepSuccess.Invoke(feedback, new object[] { transform.position, 0f });
+        }
+
+        /// <summary>
+        /// Feedback の SE サービス（HapticAudioFeedbackService）を名前一致で取得する。
+        /// </summary>
+        /// <returns>取得できなければ null。</returns>
+        private static MonoBehaviour FindFeedbackServiceInLoadedScenes()
+        {
+            var scenes = SceneManager.sceneCount;
+            for (int i = 0; i < scenes; i++)
+            {
+                var scene = SceneManager.GetSceneAt(i);
+                if (!scene.isLoaded) continue;
+
+                var roots = scene.GetRootGameObjects();
+                for (int r = 0; r < roots.Length; r++)
+                {
+                    if (roots[r] == null) continue;
+
+                    var components = roots[r].GetComponentsInChildren<MonoBehaviour>(true);
+                    for (int c = 0; c < components.Length; c++)
+                    {
+                        var component = components[c];
+                        if (component != null && component.GetType().Name == FeedbackServiceTypeName) return component;
+                    }
+                }
+            }
+
+            return null;
         }
 
         private void SelectMissionInternal(MissionData data)

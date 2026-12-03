@@ -89,6 +89,24 @@ namespace PlanetSurvival.Feedback
         /// <summary>ヒント SE の音量（微小クリック音の「低音量」）。</summary>
         public const float HoverVolume = 0.40f;
 
+        /// <summary>加熱の唸り（heater_hum）ループの音量。注ぎ 0.55 より控えめ。</summary>
+        public const float HeaterHumVolume = 0.45f;
+
+        /// <summary>沸騰（boiling）ループの音量。</summary>
+        public const float BoilingVolume = 0.45f;
+
+        /// <summary>蒸気の噴き出し（steam_hiss）の音量。</summary>
+        public const float SteamHissVolume = 0.40f;
+
+        /// <summary>ろ過の泡音（filter_bubbling）ループの音量。</summary>
+        public const float FilterBubblingVolume = 0.40f;
+
+        /// <summary>リセット（reset）の音量。</summary>
+        public const float ResetVolume = 0.60f;
+
+        /// <summary>ステップ完了（success_chime）の音量。</summary>
+        public const float StepSuccessVolume = 0.55f;
+
         /// <summary>シーン唯一のインスタンス（未配置時は null）。</summary>
         public static HapticAudioFeedbackService Instance { get; private set; }
 
@@ -100,6 +118,9 @@ namespace PlanetSurvival.Feedback
         int m_PourLoopHandle = -1;
         int m_AlarmLoopHandle = -1;
         int m_ExhaustLoopHandle = -1;
+        int m_HeaterHumLoopHandle = -1;
+        int m_BoilingLoopHandle = -1;
+        int m_FilterBubblingLoopHandle = -1;
         float m_LastPourUpdateTime = -1f;
         Coroutine m_PulseRoutine;
 
@@ -318,6 +339,116 @@ namespace PlanetSurvival.Feedback
         }
 
         /// <summary>
+        /// 加熱の唸り（heater_hum・ループ）を開始する。開始済みなら何もしない。
+        /// </summary>
+        /// <param name="position">加熱台の位置。</param>
+        public void StartHeaterHumLoop(Vector3 position)
+        {
+            if (m_HeaterHumLoopHandle >= 0) return;
+
+            var service = ResolveAudioService();
+            if (service == null) return;
+
+            m_HeaterHumLoopHandle = service.PlayLoop(service.HeaterHum, position, 1f, HeaterHumVolume);
+        }
+
+        /// <summary>
+        /// 加熱の唸り（ループ）を停止する。
+        /// </summary>
+        public void StopHeaterHumLoop()
+        {
+            StopLoopHandle(ref m_HeaterHumLoopHandle);
+        }
+
+        /// <summary>
+        /// 沸騰（boiling・ループ）を開始する。開始済みなら何もしない。
+        /// </summary>
+        /// <param name="position">フラスコ位置。</param>
+        public void StartBoilingLoop(Vector3 position)
+        {
+            if (m_BoilingLoopHandle >= 0) return;
+
+            var service = ResolveAudioService();
+            if (service == null) return;
+
+            m_BoilingLoopHandle = service.PlayLoop(service.Boiling, position, 1f, BoilingVolume);
+        }
+
+        /// <summary>
+        /// 沸騰（ループ）を停止する。
+        /// </summary>
+        public void StopBoilingLoop()
+        {
+            StopLoopHandle(ref m_BoilingLoopHandle);
+        }
+
+        /// <summary>
+        /// 蒸気の噴き出し（steam_hiss）を 1 回再生する。
+        /// </summary>
+        /// <param name="position">フラスコ位置。</param>
+        public void PlaySteamHiss(Vector3 position)
+        {
+            var service = ResolveAudioService();
+            if (service == null) return;
+
+            service.PlayOneShot(service.SteamHiss, position, 1f, SteamHissVolume);
+        }
+
+        /// <summary>
+        /// ろ過の泡音（filter_bubbling・ループ）を開始する。既に鳴っていれば位置だけ更新する。
+        /// </summary>
+        /// <param name="position">ろ過筒の位置。</param>
+        public void StartFilterBubblingLoop(Vector3 position)
+        {
+            var service = ResolveAudioService();
+            if (service == null) return;
+
+            if (m_FilterBubblingLoopHandle >= 0)
+            {
+                service.SetLoopPosition(m_FilterBubblingLoopHandle, position);
+                return;
+            }
+
+            m_FilterBubblingLoopHandle = service.PlayLoop(service.FilterBubbling, position, 1f, FilterBubblingVolume);
+        }
+
+        /// <summary>
+        /// ろ過の泡音（ループ）を停止する。
+        /// </summary>
+        public void StopFilterBubblingLoop()
+        {
+            StopLoopHandle(ref m_FilterBubblingLoopHandle);
+        }
+
+        /// <summary>
+        /// ステップ完了のチャイム（success_chime）を 1 回再生する。
+        /// </summary>
+        /// <param name="position">再生位置。</param>
+        /// <param name="volume">音量倍率（0 以下なら <see cref="StepSuccessVolume"/>）。</param>
+        public void PlayStepSuccess(Vector3 position, float volume = 0f)
+        {
+            var service = ResolveAudioService();
+            if (service == null) return;
+
+            service.PlayOneShot(service.SuccessChime, position, 1f, volume > 0f ? volume : StepSuccessVolume);
+        }
+
+        /// <summary>
+        /// リセット（reset）を 1 回再生し、鳴っている継続 SE を全て止める。
+        /// ミッションリセット時のみ <see cref="MissionVfxBridge.ResetVfxState"/> から 1 箇所で呼ぶ。
+        /// </summary>
+        /// <param name="position">再生位置。</param>
+        public void PlayResetAndStopContinuous(Vector3 position)
+        {
+            StopAllContinuous();
+
+            var service = ResolveAudioService();
+            if (service == null) return;
+
+            service.PlayOneShot(service.Reset, position, 1f, ResetVolume);
+        }
+
+        /// <summary>
         /// 重力切替のハプティクス＋スウィープ SE を再生する（設計 3-2「重力切替（M2）」）。
         /// </summary>
         /// <param name="controller">押下した手のコントローラー。</param>
@@ -349,6 +480,9 @@ namespace PlanetSurvival.Feedback
             StopPourFeedback();
             StopDangerAlert();
             StopExhaustLoop();
+            StopHeaterHumLoop();
+            StopBoilingLoop();
+            StopFilterBubblingLoop();
 
             var service = ResolveAudioService();
             if (service != null) service.StopAllLoops();
@@ -434,6 +568,18 @@ namespace PlanetSurvival.Feedback
         {
             ResolveReferences();
             return audioService;
+        }
+
+        /// <summary>
+        /// 保持しているループハンドルを停止し、ハンドルを -1 に戻す。
+        /// </summary>
+        void StopLoopHandle(ref int handle)
+        {
+            if (handle < 0) return;
+
+            var service = ResolveAudioService();
+            if (service != null) service.StopLoop(handle);
+            handle = -1;
         }
 
         static AudioClip ResolveClip(AudioPlaybackService service, SurfaceMaterialType material,
