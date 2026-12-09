@@ -68,6 +68,8 @@ namespace PlanetSurvival.EditorTools
         // PlayerSettings（ARCHITECTURE.md 第 11.2 節 2 項）
         const string k_CompanyName = "OshuSpaceDemo";
         const string k_ProductName = "PlanetSurvivalVR";
+        const string k_BundleVersion = "0.1.1";
+        const int k_AndroidBundleVersionCode = 2;
         const string k_ApplicationIdentifier = "jp.oshuspace.planetsurvivalvr";
 
         const string k_LogPrefix = "[QuestBuildPipeline] ";
@@ -212,6 +214,12 @@ namespace PlanetSurvival.EditorTools
 
             PlayerSettings.productName = k_ProductName;
             applied.Add("productName = " + k_ProductName);
+
+            PlayerSettings.bundleVersion = k_BundleVersion;
+            applied.Add("bundleVersion = " + k_BundleVersion);
+
+            PlayerSettings.Android.bundleVersionCode = k_AndroidBundleVersionCode;
+            applied.Add("bundleVersionCode(Android) = " + k_AndroidBundleVersionCode);
 
             PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android, k_ApplicationIdentifier);
             applied.Add("applicationIdentifier(Android) = " + k_ApplicationIdentifier);

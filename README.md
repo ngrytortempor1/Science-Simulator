@@ -1,6 +1,6 @@
 # 未知の惑星で生き抜け！ ― VRサバイバルで学ぶ理科実験 (`Science-Simulator`)
 
-奥州宇宙遊学館向けグループ発表の提案デモとして制作した、Meta Quest 3S（スタンドアロン）および Windows PC VR 向け Unity 6 VR 理科体験プロジェクト（**v0.1.0**）です。
+奥州宇宙遊学館向けグループ発表の提案デモとして制作した、Meta Quest 3S（スタンドアロン）および Windows PC VR 向け Unity 6 VR 理科体験プロジェクト（**v0.1.1**）です。
 
 ## プロジェクト概要
 
@@ -38,30 +38,38 @@
 | 使用パッケージ（Unity 公式のみ） | `com.unity.xr.management`, `com.unity.xr.openxr`, `com.unity.xr.interaction.toolkit`, `com.unity.inputsystem`, `com.unity.ugui`, `com.unity.render-pipelines.universal` |
 | 有効化済みコントローラプロファイル（Windows PC VR） | Oculus Touch / Valve Index / Microsoft Motion / HP Reverb G2 / KHR Simple（5 種） |
 
-## ビルド済み成果物（v0.1.0）
+## ビルド済み成果物（v0.1.1）
 
-ビルド済み成果物はリポジトリ内の `Releases/` に配置しています（リリース日：2026-12-02）。
+ビルド済み成果物はリポジトリ内の `Releases/` に配置しています（リリース日：2026-12-09）。
 
 | プラットフォーム | ファイル名・配置場所 | ファイルサイズ | SHA-256 | 備考 |
 | --- | --- | --- | --- | --- |
-| Android（Meta Quest 3S スタンドアロン） | `Releases/ScienceSimulator-v0.1.0.apk` | 51,821,805 bytes（49.42 MB） | `16B6270264931ED3755E9BCED5C05E4F49877608C9CD11626BAD6173966CFB42` | アプリ ID：`jp.oshuspace.planetsurvivalvr` |
-| Windows（PC VR / OpenXR） | `Releases/ScienceSimulator-v0.1.0-Windows.zip` | 45,763,304 bytes（約 43.64 MB） | `3A2A435FD93A6331540D20E715F373FF3787D2AD1D393A297CBDDC61CD616362` | `ScienceSimulator.exe`、`ScienceSimulator_Data` 等一式を収録 |
-| Windows（デスクトップ確認用 / 非 XR） | `Releases/ScienceSimulator-v0.1.0-WindowsDesktop.zip` | 46,100,276 bytes（約 43.96 MB） | `069D65BA2BE38C2529092085A74CE90D5F25D556C3E91983E968B0C80E237567` | `ScienceSimulatorDesktop.exe`、`ScienceSimulatorDesktop_Data` 等一式を収録。VR ヘッドセット無しでの確認用（XR Device Simulator 使用） |
+| Android（Meta Quest 3S スタンドアロン） | `Releases/ScienceSimulator-v0.1.1.apk` | 52,781,861 bytes（50.34 MB） | `5287D691DEE80EE1EA1BD89D3AF512E5ADA233B97F16E52CCCEE0CB3B2867122` | アプリ ID：`jp.oshuspace.planetsurvivalvr` |
+| Windows（PC VR / OpenXR） | `Releases/ScienceSimulator-v0.1.1-Windows.zip` | 46,687,803 bytes（約 44.52 MB） | `B1B235541EA75FB054A7EF81BFF80C2CDB7FAAD1143D02754A5832E60332FD5B` | `ScienceSimulator.exe`、`ScienceSimulator_Data` 等一式を収録 |
+| Windows（デスクトップ確認用 / 非 XR） | `Releases/ScienceSimulator-v0.1.1-WindowsDesktop.zip` | 47,024,412 bytes（約 44.85 MB） | `74D0F032A09F9D4ED5F463119B77E082E0767DDE9C7AE59A1D21417F5FF76DA7` | `ScienceSimulatorDesktop.exe`、`ScienceSimulatorDesktop_Data` 等一式を収録。VR ヘッドセット無しでの確認用（DesktopTestController / XRI リグ構成） |
 
-> **デスクトップ確認用 Windows 版の位置づけ**：VR ヘッドセット無しで Windows PC の画面上で起動・操作確認をするための確認用ビルドです。XR（OpenXR）は起動せず、XR Device Simulator（マウス／キーボードで HMD と両コントローラを模擬する仕組み）で操作します。正式な体験用は Meta Quest 3S スタンドアロン版および Windows PC VR 版であり、本ビルドはあくまで確認用です。
+> **デスクトップ確認用 Windows 版の位置づけ**：VR ヘッドセット無しで Windows PC の画面上で起動・操作確認をするための確認用ビルドです。XR（OpenXR）は起動せず、マウス／キーボードで操作します。正式な体験用は Meta Quest 3S スタンドアロン版および Windows PC VR 版であり、本ビルドはあくまで確認用です。
+
+### VR 版の操作（Meta Quest 3S / PC VR）
+
+- **左スティック**：前後左右の連続移動
+- **右スティック前倒し**：テレポートレイ表示 → 離して移動
+- **右スティック左右**：30° スナップターン
+- **左右グリップ**：物をつかむ・はめる
+- **左右トリガー**：UI クリック・ボタン押下
 
 ### Windows 版（PC VR）の実行方法
 
-1. `Releases/ScienceSimulator-v0.1.0-Windows.zip` を任意のフォルダに展開します。
+1. `Releases/ScienceSimulator-v0.1.1-Windows.zip` を任意のフォルダに展開します。
 2. PC 側に Meta Quest Link アプリをインストールし、OpenXR ランタイムとして有効化します。
 3. Quest を Quest Link または Air Link で PC に接続します。
 4. 接続された状態で、展開したフォルダ内の `ScienceSimulator.exe` を起動します。
 
 ### Windows 版（デスクトップ確認用）の実行方法
 
-1. `Releases/ScienceSimulator-v0.1.0-WindowsDesktop.zip` を任意のフォルダに展開します。
+1. `Releases/ScienceSimulator-v0.1.1-WindowsDesktop.zip` を任意のフォルダに展開します。
 2. 展開したフォルダ内の `ScienceSimulatorDesktop.exe` を起動します（VR ヘッドセットや Quest Link / Air Link の接続は不要です）。
-3. 起動後は、XR Device Simulator を使いマウス／キーボードで HMD と両コントローラを模擬して操作します。
+3. 起動後はマウス／キーボードで操作します。
 
 ### デスクトップ版の簡易操作
 
@@ -76,7 +84,7 @@
 
 ミッション開始後は、字幕ガイドと誘導マーカー・ハイライトが手順を案内します。音声ナビは今後追加予定です。
 
-リリース内容の詳細は [`docs/RELEASE_NOTES_v0.1.0.md`](./docs/RELEASE_NOTES_v0.1.0.md)、その他ドキュメントの一覧は [`docs/INDEX.md`](./docs/INDEX.md) を参照してください。
+リリース内容の詳細は [`docs/RELEASE_NOTES_v0.1.1.md`](./docs/RELEASE_NOTES_v0.1.1.md)（旧版は [`docs/RELEASE_NOTES_v0.1.0.md`](./docs/RELEASE_NOTES_v0.1.0.md)）、その他ドキュメントの一覧は [`docs/INDEX.md`](./docs/INDEX.md) を参照してください。
 
 ## フォルダ構成
 

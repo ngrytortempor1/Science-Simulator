@@ -67,7 +67,7 @@ namespace PlanetSurvival.EditorTools
         // PlayerSettings（QuestBuildPipeline と同じ定数値）
         const string k_CompanyName = "OshuSpaceDemo";
         const string k_ProductName = "PlanetSurvivalVR";
-        const string k_BundleVersion = "0.1.0";
+        const string k_BundleVersion = "0.1.1";
 
         const string k_LogPrefix = "[WindowsBuildPipeline] ";
 

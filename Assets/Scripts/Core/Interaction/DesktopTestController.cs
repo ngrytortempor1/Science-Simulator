@@ -129,7 +129,12 @@ namespace PlanetSurvival.Core.Interaction
                     string typeName = component.GetType().Name;
                     if (typeName == "TrackedPoseDriver" ||
                         typeName == "TeleportationProvider" ||
-                        typeName == "SnapTurnProvider")
+                        typeName == "SnapTurnProvider" ||
+                        typeName == "ContinuousMoveProvider" ||
+                        typeName == "DynamicMoveProvider" ||
+                        typeName == "ContinuousTurnProvider" ||
+                        typeName == "GravityProvider" ||
+                        typeName == "ControllerInputActionManager")
                     {
                         behaviour.enabled = false;
                     }

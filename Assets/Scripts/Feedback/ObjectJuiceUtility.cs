@@ -139,6 +139,12 @@ namespace PlanetSurvival.Feedback
             float elapsed = 0f;
             while (elapsed < squeezeTime)
             {
+                if (target == null)
+                {
+                    s_Running.Remove(target);
+                    s_BaseScales.Remove(target);
+                    yield break;
+                }
                 elapsed += Time.deltaTime;
                 float t = Mathf.Clamp01(elapsed / squeezeTime);
                 target.localScale = Vector3.Lerp(baseScale, baseScale * squash, EaseOutQuad(t));
@@ -148,6 +154,12 @@ namespace PlanetSurvival.Feedback
             elapsed = 0f;
             while (elapsed < reboundTime)
             {
+                if (target == null)
+                {
+                    s_Running.Remove(target);
+                    s_BaseScales.Remove(target);
+                    yield break;
+                }
                 elapsed += Time.deltaTime;
                 float t = Mathf.Clamp01(elapsed / reboundTime);
                 target.localScale = Vector3.Lerp(baseScale * squash, baseScale * overshoot, EaseOutQuad(t));
@@ -157,6 +169,12 @@ namespace PlanetSurvival.Feedback
             elapsed = 0f;
             while (elapsed < settleTime)
             {
+                if (target == null)
+                {
+                    s_Running.Remove(target);
+                    s_BaseScales.Remove(target);
+                    yield break;
+                }
                 elapsed += Time.deltaTime;
                 float t = Mathf.Clamp01(settleTime > 0f ? elapsed / settleTime : 1f);
                 target.localScale = Vector3.Lerp(baseScale * overshoot, baseScale, EaseInOutQuad(t));
@@ -174,6 +192,12 @@ namespace PlanetSurvival.Feedback
             float elapsed = 0f;
             while (elapsed < SqueezeSeconds)
             {
+                if (target == null)
+                {
+                    s_Running.Remove(target);
+                    s_BaseScales.Remove(target);
+                    yield break;
+                }
                 elapsed += Time.deltaTime;
                 float t = Mathf.Clamp01(elapsed / SqueezeSeconds);
                 target.localScale = Vector3.Lerp(baseScale, baseScale * squeeze, EaseOutQuad(t));
@@ -183,6 +207,12 @@ namespace PlanetSurvival.Feedback
             elapsed = 0f;
             while (elapsed < OvershootSeconds)
             {
+                if (target == null)
+                {
+                    s_Running.Remove(target);
+                    s_BaseScales.Remove(target);
+                    yield break;
+                }
                 elapsed += Time.deltaTime;
                 float t = Mathf.Clamp01(elapsed / OvershootSeconds);
                 target.localScale = Vector3.Lerp(baseScale * squeeze, baseScale * peak, EaseOutQuad(t));
@@ -192,6 +222,12 @@ namespace PlanetSurvival.Feedback
             elapsed = 0f;
             while (elapsed < settleTime)
             {
+                if (target == null)
+                {
+                    s_Running.Remove(target);
+                    s_BaseScales.Remove(target);
+                    yield break;
+                }
                 elapsed += Time.deltaTime;
                 float t = Mathf.Clamp01(settleTime > 0f ? elapsed / settleTime : 1f);
                 target.localScale = Vector3.Lerp(baseScale * peak, baseScale, EaseInOutQuad(t));

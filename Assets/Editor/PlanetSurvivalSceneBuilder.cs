@@ -5,7 +5,7 @@
 //   ・シーン Assets/Scenes/PlanetSurvivalMain.unity の一括自動生成
 //   ・ScriptableObject（MissionRegistry / Mission 01〜03）の生成と登録
 //   ・URP マテリアル（ASSET_SPEC.md 第 2 節の 14 スロット）の生成
-//   ・XROrigin / テレポート + スナップターン / XR Device Simulator の配置
+//   ・XROrigin / テレポート + スナップターン + スティック連続移動 / XR Device Simulator の配置
 //   ・拠点コンソール + ミッション選択 UI（World Space Canvas）の配置
 //   ・実験装置一式（ろ過装置・蒸留装置・容器・ろ過資材）の配置
 //   ・Assets/Art/Models/<assetName>.fbx があればそれを、無ければ ASSET_SPEC.md の
@@ -50,6 +50,9 @@ using UnityEngine.UI;
 using UnityEngine.XR.Interaction.Toolkit;
 using UnityEngine.XR.Interaction.Toolkit.Interactables;
 using UnityEngine.XR.Interaction.Toolkit.Interactors;
+using UnityEngine.XR.Interaction.Toolkit.Locomotion;
+using UnityEngine.XR.Interaction.Toolkit.Locomotion.Gravity;
+using UnityEngine.XR.Interaction.Toolkit.Locomotion.Movement;
 using UnityEngine.XR.Interaction.Toolkit.Locomotion.Teleportation;
 using UnityEngine.XR.Interaction.Toolkit.Locomotion.Turning;
 using UnityEngine.XR.Interaction.Toolkit.UI;
@@ -423,7 +426,7 @@ namespace PlanetSurvival.EditorTools
         }
 
         // =====================================================================
-        // XR Origin / テレポート + スナップターン / XR Device Simulator
+        // XR Origin / テレポート + スナップターン + スティック連続移動 / XR Device Simulator
         // =====================================================================
 
         static void BuildXrRig(BuildContext context)
@@ -456,28 +459,72 @@ namespace PlanetSurvival.EditorTools
                 Debug.LogWarning("[SceneBuilder] XROrigin コンポーネントが無かったため追加しました。");
             }
 
-            // 移動系（テレポート + スナップターン: 30°, debounce 0.35 秒）。
-            // LocomotionMediator はプロバイダ側の RequireComponent（または既製リグ）で付与される。
+            // 移動系（テレポート + スナップターン: 30°, debounce 0.35 秒 + スティック連続移動）。
+            // LocomotionMediator 配下でプロバイダが動作する（無ければ下で付与する）。
             if (UnityEngine.Object.FindFirstObjectByType<XRInteractionManager>() == null)
             {
                 var managerObject = new GameObject("XRInteractionManager");
                 managerObject.AddComponent<XRInteractionManager>();
             }
 
-            TeleportationProvider teleportationProvider = rigRoot.GetComponent<TeleportationProvider>();
+            // XRI 3.x の移動プロバイダは LocomotionMediator が無いと動作しないため、無ければ付与する
+            // （XRBodyTransformer は LocomotionMediator の RequireComponent で付与される）
+            LocomotionMediator locomotionMediator = rigRoot.GetComponentInChildren<LocomotionMediator>(true);
+            if (locomotionMediator == null) locomotionMediator = rigRoot.AddComponent<LocomotionMediator>();
+
+            // 既製リグ（Samples 由来）のプロバイダは子階層にあるため、配下を含めて探す
+            TeleportationProvider teleportationProvider =
+                rigRoot.GetComponentInChildren<TeleportationProvider>(true);
             if (teleportationProvider == null) teleportationProvider = rigRoot.AddComponent<TeleportationProvider>();
+            if (teleportationProvider.mediator == null) teleportationProvider.mediator = locomotionMediator;
             teleportationProvider.enabled = true;
 
-            SnapTurnProvider snapTurnProvider = rigRoot.GetComponent<SnapTurnProvider>();
+            SnapTurnProvider snapTurnProvider = rigRoot.GetComponentInChildren<SnapTurnProvider>(true);
             if (snapTurnProvider == null) snapTurnProvider = rigRoot.AddComponent<SnapTurnProvider>();
+            if (snapTurnProvider.mediator == null) snapTurnProvider.mediator = locomotionMediator;
             snapTurnProvider.turnAmount = 30f;
             snapTurnProvider.debounceTime = 0.35f;
             snapTurnProvider.enabled = true;
 
-            // 連続移動 / 連続回転は生成しない（ARCHITECTURE.md 8 節: 酔い対策）
+            // スティック連続移動（左手スティック）。連続回転（スムーズターン）は無効のまま（ARCHITECTURE.md 8 節: 酔い対策）
+            ContinuousMoveProvider continuousMoveProvider =
+                rigRoot.GetComponentInChildren<ContinuousMoveProvider>(true);
+            if (continuousMoveProvider == null)
+                continuousMoveProvider = rigRoot.AddComponent<ContinuousMoveProvider>();
+            if (continuousMoveProvider.mediator == null)
+                continuousMoveProvider.mediator = locomotionMediator;
+            continuousMoveProvider.moveSpeed = 2.0f;
+            continuousMoveProvider.enableStrafe = true;
+            continuousMoveProvider.enableFly = false;
+            continuousMoveProvider.enabled = true;
+            // DynamicMoveProvider 側の forwardSource（自身の合成 Transform）は上書きしない
+            if (continuousMoveProvider.forwardSource == null && origin.Camera != null)
+                continuousMoveProvider.forwardSource = origin.Camera.transform;
+
+            foreach (GravityProvider gravityProvider
+                     in rigRoot.GetComponentsInChildren<GravityProvider>(true))
+            {
+                if (gravityProvider == null) continue;
+                if (gravityProvider.mediator == null) gravityProvider.mediator = locomotionMediator;
+                gravityProvider.useGravity = true;
+            }
+
+            foreach (ContinuousTurnProvider continuousTurnProvider
+                     in rigRoot.GetComponentsInChildren<ContinuousTurnProvider>(true))
+            {
+                continuousTurnProvider.enabled = false;
+            }
+
             var locomotionSetup = rigRoot.GetComponent<VRLocomotionSetup>();
             if (locomotionSetup == null) locomotionSetup = rigRoot.AddComponent<VRLocomotionSetup>();
             SetObjectField(locomotionSetup, "xrOrigin", origin);
+            SetBoolField(locomotionSetup, "enableContinuousMove", true);
+            SetFloatField(locomotionSetup, "moveSpeed", 2.0f);
+            SetBoolField(locomotionSetup, "enableStrafe", true);
+            SetBoolField(locomotionSetup, "enableFly", false);
+            SetBoolField(locomotionSetup, "useGravity", true);
+            SetFloatField(locomotionSetup, "snapTurnAmount", 30f);
+            SetFloatField(locomotionSetup, "snapTurnDebounceTime", 0.35f);
 
             // デスクトップ確認用：XR が初期化されなかった場合のみ DesktopTestController が有効化される
             if (rigRoot.GetComponent<DesktopTestController>() == null)
