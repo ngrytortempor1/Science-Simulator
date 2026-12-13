@@ -1360,6 +1360,7 @@ namespace PlanetSurvival.EditorTools
             SetObjectField(gravityController, "dropStation", dropStation);
             SetObjectField(gravityController, "pendulumStation", pendulumStation);
             SetObjectField(gravityController, "throwStation", throwStation);
+            SetObjectField(gravityController, "pendulumTick", LoadAudioClip("pendulum_tick"));
             SetObjectField(gravityController, "springDoll", springDollBody);
             context.GravityController = gravityController;
 

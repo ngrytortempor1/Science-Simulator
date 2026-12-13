@@ -125,7 +125,14 @@ namespace PlanetSurvival.Tests.PlayMode
             Press("Btn_Gravity_Earth");
             Press("Btn_Drop");
             Press("Btn_SwingStart");
-            yield return new WaitForSeconds(3f);
+            yield return new WaitForSeconds(1f);
+            const string gate = "GravityStation/FallScale/PendulumGate/";
+            StringAssert.Contains("開始", TextAt(gate + "Pass"));
+            yield return new WaitForSeconds(1f);
+            StringAssert.Contains("半分", TextAt(gate + "Pass"));
+            CheckReading(TextAt(gate + "Time").Split(' ')[0], 1.02, 0.06, "half");
+            yield return new WaitForSeconds(1f);
+            StringAssert.Contains("1 往復", TextAt(gate + "Pass"));
             Assert.IsTrue(Get<bool>(m_Drop, "HasBallSocketed"));
             Assert.IsTrue(Get<bool>(m_Swing, "HasWeightSocketed"));
             CheckTime("Drop0", 0.614, 0.05);
@@ -183,7 +190,12 @@ namespace PlanetSurvival.Tests.PlayMode
             string text = TextAt("GravityStation/GravityNotebook/" + cell);
             string[] values = text.Split('/');
             Assert.AreEqual(2, values.Length, text);
-            Assert.That(double.Parse(values[0], System.Globalization.CultureInfo.InvariantCulture),
+            CheckReading(values[0], seconds, tolerance, cell);
+        }
+
+        static void CheckReading(string value, double seconds, double tolerance, string cell)
+        {
+            Assert.That(double.Parse(value, System.Globalization.CultureInfo.InvariantCulture),
                 Is.EqualTo(seconds).Within(tolerance), cell);
         }
 

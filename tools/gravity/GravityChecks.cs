@@ -58,14 +58,21 @@ static class GravityChecks
     {
         var clock = new PendulumClock();
         clock.Reset(0, 30);
+        Check(clock.Pass == PendulumPass.Waiting, "no tick at release");
         Check(!clock.Sample(.5, 0, out _), "first crossing");
+        Check(clock.Pass == PendulumPass.Start && clock.ElapsedAtPass == 0, "start tick");
         Check(!clock.Sample(.6, 0, out _), "rest at zero");
+        Check(clock.Pass == PendulumPass.Start, "no extra tick on zero plateau");
         Check(!clock.Sample(1, -30, out _), "first negative maximum");
         Check(!clock.Sample(1.5, 0, out _), "half-period");
+        Check(clock.Pass == PendulumPass.Half, "lower tick at return");
+        Near(clock.ElapsedAtPass, 1, 1e-12, "half on display");
         Check(!clock.Sample(2, 30, out _), "return");
         Check(clock.Sample(2.5, 0, out var period), "same direction");
         Near(period, 2, 1e-12, "full period");
+        Check(clock.Pass == PendulumPass.Full && clock.ElapsedAtPass == period, "matching final tick");
         clock.Reset(3, 30);
+        Check(clock.Pass == PendulumPass.Waiting && clock.ElapsedAtPass == 0, "clear gate on reset");
         Check(!clock.Sample(3.5, -1, out _), "cannot reuse old crossing");
     }
 

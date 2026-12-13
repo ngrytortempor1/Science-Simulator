@@ -41,6 +41,9 @@ namespace PlanetSurvival.Missions.Gravity
             && weightSocket.IsSelecting(m_WeightGrabInteractable);
         public bool IsMeasuring { get; private set; }
 
+        public PendulumPass CurrentPass => IsMeasuring ? m_Clock.Pass : PendulumPass.Waiting;
+        public double SecondsAtPass => m_Clock.ElapsedAtPass;
+        public event Action<PendulumPass, Vector3> OnGateCrossed;
         public event Action<GravityType, float> OnPendulumMeasured;
         public event Action<string> OnInterrupted;
 
@@ -121,7 +124,12 @@ namespace PlanetSurvival.Missions.Gravity
                 Interrupt("往復を検出できません。もう一度");
                 return;
             }
-            if (m_Clock.Sample(time, degrees, out double period))
+            var previous = m_Clock.Pass;
+            bool finished = m_Clock.Sample(time, degrees, out double period);
+            // メトロノームではなく、物理演算で実際に最下点を通った時だけ発火する。
+            if (previous != m_Clock.Pass && (!finished || period >= 0.2))
+                OnGateCrossed?.Invoke(m_Clock.Pass, weightSocket.transform.position);
+            if (finished)
             {
                 StopSwing();
                 if (period >= 0.2)

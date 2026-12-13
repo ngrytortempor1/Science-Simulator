@@ -6,7 +6,7 @@ namespace PlanetSurvival.Feedback
     /// <summary>
     /// シーン内 1 個の音声再生サービス。同時発音数 4〜6 の <see cref="AudioSource"/> プールと、
     /// ループ SE（警告アラーム／水流／排気ファン等）のハンドル管理を担う。
-    /// AudioClip は司令塔決定（C-4）のとおり、Assets/Audio/ 直下の WAV 全 20 種を
+    /// 共通 AudioClip は司令塔決定（C-4）のとおり、Assets/Audio/ 直下の WAV 20 種を
     /// SceneBuilder が <see cref="AudioPlaybackService"/> のシリアライズフィールドへ割り当てる。
     /// 実行時の音波合成は行わない。
     /// </summary>
@@ -96,6 +96,17 @@ namespace PlanetSurvival.Feedback
         /// <param name="volume">音量倍率（0.0〜1.0。マスター音量と乗算される）。</param>
         public void PlayOneShot(AudioClip clip, Vector3 position, float pitch = 1f, float volume = 1f)
         {
+            PlayClip(clip, position, pitch, volume, true);
+        }
+
+        /// <summary>補助音用。プールが埋まっていれば再生せず、先行する通知を途切れさせない。</summary>
+        public void PlayIfFree(AudioClip clip, Vector3 position, float pitch, float volume)
+        {
+            PlayClip(clip, position, pitch, volume, false);
+        }
+
+        void PlayClip(AudioClip clip, Vector3 position, float pitch, float volume, bool canInterrupt)
+        {
             if (clip == null) return;
 
             AudioSource source = null;
@@ -110,7 +121,7 @@ namespace PlanetSurvival.Feedback
 
             if (source == null)
             {
-                if (m_OneShotSources.Count == 0) return;
+                if (!canInterrupt || m_OneShotSources.Count == 0) return;
                 source = m_OneShotSources[m_NextOneShotIndex % m_OneShotSources.Count];
                 m_NextOneShotIndex++;
             }

@@ -21,6 +21,9 @@ namespace PlanetSurvival.Missions.Gravity
         readonly RectTransform m_Keys;
         readonly RectTransform m_Ruler;
         readonly RectTransform m_WeightHint;
+        readonly RectTransform m_PassCard;
+        readonly TMP_Text m_PassTitle;
+        readonly TMP_Text m_PassValue;
         readonly TMP_Text m_Stage;
         readonly TMP_Text m_Instruction;
         readonly TMP_Text m_Status;
@@ -71,6 +74,11 @@ namespace PlanetSurvival.Missions.Gravity
                 ScaleLabel(m_Ruler, 66 + height, drop.MeasurementDistance);
                 m_WeightHint = PanelAt(m_Ruler, "WeightHere", 485, 66 + height - 996, 290, 66, Ink);
                 Label(m_WeightHint, "Hint", 18, 0, 260, 66, 32, Gold).text = "← 重りはここ";
+
+                // 実際の振り子のすぐ下。視線を表に戻さなくても、半往復か 1 往復か分かる。
+                m_PassCard = PanelAt(m_Ruler, "PendulumGate", 485, 66 + height - 844, 330, 138, Ink);
+                m_PassTitle = Label(m_PassCard, "Pass", 16, 4, 298, 56, 30, Gold);
+                m_PassValue = Label(m_PassCard, "Time", 16, 60, 298, 74, 36, Color.white);
             }
 
             // 手前の 7 個のボタンと対応。操作を遮るコライダーやレイキャスターは置かない。
@@ -117,9 +125,11 @@ namespace PlanetSurvival.Missions.Gravity
             if (m_Ruler != null) m_Ruler.gameObject.SetActive(visible);
         }
 
-        public void Render(GravityNotebook book, GravityType active, string stage, string instruction, string status, bool showWeightHint)
+        public void Render(GravityNotebook book, GravityType active, string stage, string instruction,
+            string status, bool showWeightHint, PendulumExperimentStation swing)
         {
             if (m_WeightHint != null) m_WeightHint.gameObject.SetActive(showWeightHint);
+            DrawPass(swing, book.Swing(active), showWeightHint);
             m_Stage.text = $"重力ラボ   /   {stage}     現在：{GravityNotebook.Name(active)}";
             m_Instruction.text = instruction;
             m_Status.text = status;
@@ -133,6 +143,37 @@ namespace PlanetSurvival.Missions.Gravity
                 m_Planets[i].color = planet == active ? Color.white : Muted;
                 m_Drops[i].Set(book.Drop(planet), 2);
                 m_Swings[i].Set(book.Swing(planet), 6);
+            }
+        }
+
+        void DrawPass(PendulumExperimentStation swing, GravityReading result, bool missingWeight)
+        {
+            if (m_PassCard == null) return;
+            bool visible = !missingWeight && (swing.IsMeasuring || result.Count != 0);
+            m_PassCard.gameObject.SetActive(visible);
+            if (!visible) return;
+
+            if (!swing.IsMeasuring)
+            {
+                m_PassTitle.text = "1 往復の平均";
+                m_PassValue.text = System.FormattableString.Invariant($"{result.MeanSeconds:F2} 秒");
+                return;
+            }
+
+            switch (swing.CurrentPass)
+            {
+                case PendulumPass.Start:
+                    m_PassTitle.text = "1 回目   開始";
+                    m_PassValue.text = "0.00 秒";
+                    break;
+                case PendulumPass.Half:
+                    m_PassTitle.text = "2 回目   半分";
+                    m_PassValue.text = System.FormattableString.Invariant($"{swing.SecondsAtPass:F2} 秒");
+                    break;
+                default:
+                    m_PassTitle.text = "最下点";
+                    m_PassValue.text = "通過を待つ";
+                    break;
             }
         }
 

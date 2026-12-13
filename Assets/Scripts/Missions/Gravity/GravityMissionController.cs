@@ -1,6 +1,7 @@
 using PlanetSurvival.Core.Data;
 using PlanetSurvival.Core.Mission;
 using PlanetSurvival.Core.UI;
+using PlanetSurvival.Feedback;
 using UnityEngine;
 
 namespace PlanetSurvival.Missions.Gravity
@@ -32,6 +33,7 @@ namespace PlanetSurvival.Missions.Gravity
         [SerializeField] PendulumExperimentStation pendulumStation = null;
         [SerializeField] TargetThrowStation throwStation = null;
         [SerializeField] ProximityPromptUI promptUI = null;
+        [SerializeField] AudioClip pendulumTick = null;
 
         /// <summary>任意（設計 1-1 / §3.2 のジャンプ人形）。</summary>
         [SerializeField] Rigidbody springDoll = null;
@@ -69,6 +71,7 @@ namespace PlanetSurvival.Missions.Gravity
             }
             if (pendulumStation != null)
             {
+                pendulumStation.OnGateCrossed += HandleGateCrossed;
                 pendulumStation.OnPendulumMeasured += HandlePendulumMeasured;
                 pendulumStation.OnInterrupted += ReportInterruption;
             }
@@ -85,6 +88,7 @@ namespace PlanetSurvival.Missions.Gravity
             }
             if (pendulumStation != null)
             {
+                pendulumStation.OnGateCrossed -= HandleGateCrossed;
                 pendulumStation.OnPendulumMeasured -= HandlePendulumMeasured;
                 pendulumStation.OnInterrupted -= ReportInterruption;
             }
@@ -176,6 +180,14 @@ namespace PlanetSurvival.Missions.Gravity
             Record(gravity, "落下", duration);
         }
 
+        void HandleGateCrossed(PendulumPass pass, Vector3 position)
+        {
+            var audio = AudioPlaybackService.Instance;
+            if (!CanMeasure || audio == null || !audio.isActiveAndEnabled || pendulumTick == null) return;
+            // 同じ向きなら同じ高さ。途中だけ低い音。通過の文字表示と計測は音の有無に依存しない。
+            audio.PlayIfFree(pendulumTick, position, pass == PendulumPass.Half ? .75f : 1f, .28f);
+        }
+
         void HandlePendulumMeasured(GravityType gravity, float period)
         {
             if (!CanMeasure || !m_Book.RecordSwing(gravity, period)) return;
@@ -238,7 +250,7 @@ namespace PlanetSurvival.Missions.Gravity
             var planet = gravityFieldManager.CurrentGravityType;
             int state = ((int)planet << 6) | (iron ? 1 : 0) | (weight ? 2 : 0) | (ball ? 4 : 0) |
                         (dropStation.IsMeasuring ? 8 : 0) | (pendulumStation.IsMeasuring ? 16 : 0) |
-                        (dropStation.IsReturning ? 32 : 0);
+                        (dropStation.IsReturning ? 32 : 0) | ((int)pendulumStation.CurrentPass << 8);
             if (m_Feedback != null && Time.unscaledTime >= m_FeedbackUntil)
             {
                 m_Feedback = null;
@@ -271,7 +283,8 @@ namespace PlanetSurvival.Missions.Gravity
             }
 
             m_View.Show(true);
-            m_View.Render(m_Book, planet, stage, next, m_Feedback ?? status, !weight && (gathering || CanMeasure));
+            m_View.Render(m_Book, planet, stage, next, m_Feedback ?? status,
+                !weight && (gathering || CanMeasure), pendulumStation);
             if (promptUI != null)
                 promptUI.SetPrompt(GravityNotebook.Name(planet) + " の重力", next);
         }
@@ -280,7 +293,12 @@ namespace PlanetSurvival.Missions.Gravity
         {
             if (dropStation.IsMeasuring && pendulumStation.IsMeasuring) return "落下と振り子を計測中。重力を変えずに見よう";
             if (dropStation.IsMeasuring) return "落下を計測中。鉄球がゲートを通るまで待とう";
-            if (pendulumStation.IsMeasuring) return "振り子を計測中。最下点を同じ向きに 2 回通るよ";
+            if (pendulumStation.IsMeasuring)
+            {
+                if (pendulumStation.CurrentPass == PendulumPass.Start) return "1 回目。ここから 1 往復の時間を計るよ";
+                if (pendulumStation.CurrentPass == PendulumPass.Half) return "2 回目は逆向き。まだ半分、もう一度待とう";
+                return "振り子の一番下に注目。同じ向きで 1 往復だよ";
+            }
             if (!m_Book.DropsComplete)
             {
                 if (dropStation.IsReturning) return "鉄球は自動で戻るよ。次はどの天体にする？";

@@ -41,6 +41,9 @@ namespace PlanetSurvival.Missions.Gravity
         }
     }
 
+    /// <summary>最初の通過はスタート。逆向きの通過では、まだ 1 往復の半分。</summary>
+    public enum PendulumPass { Waiting, Start, Half, Full }
+
     /// <summary>最下点を同方向に 2 回通過するまでの時間を測る。半周期・0 度の連続検出を除外。</summary>
     public sealed class PendulumClock
     {
@@ -48,14 +51,16 @@ namespace PlanetSurvival.Missions.Gravity
         double m_PreviousAngle;
         double m_First;
         int m_Direction;
-        bool m_Returned;
+        public PendulumPass Pass { get; private set; }
+        public double ElapsedAtPass { get; private set; }
 
         public void Reset(double time, double degrees)
         {
             m_PreviousTime = time;
             m_PreviousAngle = degrees;
             m_Direction = 0;
-            m_Returned = false;
+            Pass = PendulumPass.Waiting;
+            ElapsedAtPass = 0;
         }
 
         public bool Sample(double time, double degrees, out double period)
@@ -72,16 +77,18 @@ namespace PlanetSurvival.Missions.Gravity
                 {
                     m_Direction = direction;
                     m_First = crossing;
+                    Pass = PendulumPass.Start;
                 }
                 else if (direction != m_Direction)
                 {
-                    m_Returned = true;
+                    ElapsedAtPass = crossing - m_First;
+                    Pass = PendulumPass.Half;
                 }
-                else if (m_Returned)
+                else if (Pass == PendulumPass.Half)
                 {
-                    period = crossing - m_First;
+                    period = ElapsedAtPass = crossing - m_First;
                     m_First = crossing;
-                    m_Returned = false;
+                    Pass = PendulumPass.Full;
                 }
             }
 
