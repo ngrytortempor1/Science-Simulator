@@ -1228,7 +1228,7 @@ namespace PlanetSurvival.EditorTools
             // ---- 振り子の重り（トレイに置く。装着はプレイヤー操作） ----
             XRGrabInteractable pendulumWeightGrab;
             Rigidbody pendulumWeight = CreateGravityBall("PendulumWeight",
-                bench.transform.TransformPoint(new Vector3(-0.55f, 0.92f, 0.25f)), 0.08f,
+                bench.transform.TransformPoint(new Vector3(-0.55f, 0.92f, 0.14f)), 0.08f,
                 s_Materials.MetalCap, fieldManager, out pendulumWeightGrab);
             AddFeedbackHooks(pendulumWeight.gameObject, SurfaceMaterialType.Metal);
 
@@ -1252,7 +1252,7 @@ namespace PlanetSurvival.EditorTools
             // 重りの復帰位置（トレイ上の空オブジェクト）
             var weightRestPoint = new GameObject("PendulumWeightRest");
             weightRestPoint.transform.SetParent(bench.transform, false);
-            weightRestPoint.transform.localPosition = new Vector3(-0.55f, 0.92f, 0.25f);
+            weightRestPoint.transform.localPosition = new Vector3(-0.55f, 0.92f, 0.14f);
             weightRestPoint.transform.localRotation = Quaternion.identity;
             SetObjectField(pendulumStation, "weightRestPoint", weightRestPoint.transform);
             SetObjectField(pendulumStation, "pendulumLine", pendulumLine);
@@ -1273,7 +1273,8 @@ namespace PlanetSurvival.EditorTools
             context.TargetRingTransform = ringRoot.transform;
 
             // ---- 投てきボール（軌跡付き） ----
-            Vector3 throwBallRest = bench.transform.TransformPoint(new Vector3(-0.30f, 0.92f, 0.30f));
+            // 手前のボタン列 (z=0.24～0.36) をトレイの Trigger で覆わない。
+            Vector3 throwBallRest = bench.transform.TransformPoint(new Vector3(-0.30f, 0.92f, 0.14f));
             XRGrabInteractable throwBallGrab;
             Rigidbody throwBall = CreateGravityBall("ThrowBall", throwBallRest, 0.07f,
                 s_Materials.Rubber, fieldManager, out throwBallGrab);
@@ -1307,7 +1308,7 @@ namespace PlanetSurvival.EditorTools
             // ---- ジャンプ人形（任意課題。ボタンで垂直初速を与える） ----
             var springDollObject = new GameObject("SpringDoll");
             springDollObject.transform.SetParent(bench.transform, false);
-            springDollObject.transform.localPosition = new Vector3(0.35f, 0.87f, 0.25f);
+            springDollObject.transform.localPosition = new Vector3(0.35f, 0.87f, 0.14f);
             springDollObject.transform.localRotation = Quaternion.identity;
             LoadModelOrFallback("spring_doll", SizeSpringDoll, springDollObject.transform);
             var springDollBody = springDollObject.AddComponent<Rigidbody>();
@@ -1359,6 +1360,7 @@ namespace PlanetSurvival.EditorTools
             SetObjectField(gravityController, "dropStation", dropStation);
             SetObjectField(gravityController, "pendulumStation", pendulumStation);
             SetObjectField(gravityController, "throwStation", throwStation);
+            SetObjectField(gravityController, "pendulumTick", LoadAudioClip("pendulum_tick"));
             SetObjectField(gravityController, "springDoll", springDollBody);
             context.GravityController = gravityController;
 
@@ -3390,7 +3392,7 @@ namespace PlanetSurvival.EditorTools
             EditorUtility.SetDirty(missionWater);
 
             // ---- ミッション 2「重力体感実験」（W6 追加。§3.6 のとおり isImplemented = true へ切替） ----
-            // 文言は ADDITIONAL_DESIGN.md §1-2 の Briefing / Result / Explanation を転記する。
+            // 実測結果は GravityMissionController が提供。ここでは記録のない場合の案内だけを保持。
             MissionData missionGravity = GetOrCreateMissionAsset("Mission_02_GravityExperience");
             missionGravity.missionId = k_MissionGravity;
             missionGravity.displayOrder = 2;
@@ -3407,7 +3409,7 @@ namespace PlanetSurvival.EditorTools
                     stepId = GravityMissionController.StepGatherTools,
                     associatedState = MissionState.Gathering,
                     shortGuideTitle = "3つの器具あつめ",
-                    shortGuideBody = "鉄球（てっきゅう）・重（おも）り・ボールを 所定（しょてい）の位置へ",
+                    shortGuideBody = "左の重力実験台で、台の重りを振り子の先に取り付けよう。",
                     targetObjectId = k_TargetGravityStation,
                 },
                 new MissionStepData
@@ -3415,7 +3417,7 @@ namespace PlanetSurvival.EditorTools
                     stepId = GravityMissionController.StepDropTest,
                     associatedState = MissionState.Experimenting,
                     shortGuideTitle = "落下（らっか）テスト",
-                    shortGuideBody = "2種類（しゅるい）以上の重力で 2m の落下時間（らっかじかん）を計ろう",
+                    shortGuideBody = "2 天体以上で鉄球を落とし、ゲートまでの時間を比べよう。",
                     targetObjectId = k_TargetGravityStation,
                 },
                 new MissionStepData
@@ -3423,7 +3425,7 @@ namespace PlanetSurvival.EditorTools
                     stepId = GravityMissionController.StepPendulumTest,
                     associatedState = MissionState.Experimenting,
                     shortGuideTitle = "振り子（ふりこ）テスト",
-                    shortGuideBody = "2種類以上の重力で 1往復（いっぷく）の周期（しゅうき）を計ろう",
+                    shortGuideBody = "2 天体以上で振り子の 1 往復（おうふく）の時間を比べよう。",
                     targetObjectId = k_TargetGravityStation,
                 },
                 new MissionStepData
@@ -3436,12 +3438,8 @@ namespace PlanetSurvival.EditorTools
                 },
             };
             missionGravity.predictionText = "重力が小さいと、落下（らっか）や振り子（ふりこ）は どう変（か）わるかな？";
-            missionGravity.resultText = "2m 落下時間（じかん）：地球（ちきゅう）0.64秒／火星（かせい）1.04秒／" +
-                                        "月（つき）1.57秒。 振り子の1往復（いっぷく）：地球 2.01秒／火星 3.26秒／月 4.94秒。" +
-                                        "重力（じゅうりょく）が小（ちい）さいほど、落下は遅（おそ）く、振り子はゆっくりになった！";
-            missionGravity.principleText = "重力（じゅうりょく）が小さいほど、落下は遅（おそ）く、振り子の周期（しゅうき）は" +
-                                           "長くなり、投（な）げた物体（ぶったい）は遠（とお）くへ飛（と）ぶ。" +
-                                           "落下は h=1/2gt²、振り子は T=2π√(L/g) で表（あらわ）せる。";
+            missionGravity.resultText = "実験台の観測盤で、測った時間と理論値を比べよう。";
+            missionGravity.principleText = "重力が小さいほど、落下にも振り子の 1 往復にも時間がかかる。";
             EditorUtility.SetDirty(missionGravity);
 
             // ---- ミッション 3「混ぜるなキケン実験」（W6 追加。§3.6 のとおり isImplemented = true へ切替） ----

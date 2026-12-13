@@ -1,5 +1,7 @@
 using System;
 using UnityEngine;
+using UnityEngine.XR.Interaction.Toolkit;
+using UnityEngine.XR.Interaction.Toolkit.Interactables;
 using UnityEngine.XR.Interaction.Toolkit.Interactors;
 
 namespace PlanetSurvival.Missions.Gravity
@@ -40,10 +42,13 @@ namespace PlanetSurvival.Missions.Gravity
         [SerializeField] float trayProximityMeters = 0.25f;
         [SerializeField] float floorHeight = 0.15f;
 
+        XRGrabInteractable m_Grab;
+        GravitySocket m_Filter;
         Vector3 m_BallRestPosition;
         Quaternion m_BallRestRotation;
         bool m_BallRestCached;
         bool m_BallOnFloor;
+        bool m_InFreeFlight;
         float m_FloorTouchTime;
         float m_LastHitTime = -1000f;
 
@@ -54,7 +59,7 @@ namespace PlanetSurvival.Missions.Gravity
             {
                 if (traySocket != null)
                 {
-                    return traySocket.hasSelection;
+                    return m_Grab != null && traySocket.IsSelecting(m_Grab);
                 }
 
                 if (throwBall == null || ballTrayPoint == null)
@@ -73,6 +78,7 @@ namespace PlanetSurvival.Missions.Gravity
         {
             if (throwBall != null)
             {
+                m_Grab = throwBall.GetComponentInChildren<XRGrabInteractable>(true);
                 m_BallRestPosition = throwBall.position;
                 m_BallRestRotation = throwBall.rotation;
                 m_BallRestCached = true;
@@ -83,6 +89,8 @@ namespace PlanetSurvival.Missions.Gravity
 
         void OnEnable()
         {
+            m_Filter = new GravitySocket(traySocket, m_Grab);
+            if (m_Grab != null) m_Grab.selectExited.AddListener(HandleRelease);
             ResolveManager();
             if (gravityFieldManager != null)
             {
@@ -93,6 +101,9 @@ namespace PlanetSurvival.Missions.Gravity
 
         void OnDisable()
         {
+            m_InFreeFlight = false;
+            m_Filter?.Dispose();
+            if (m_Grab != null) m_Grab.selectExited.RemoveListener(HandleRelease);
             if (gravityFieldManager != null)
             {
                 gravityFieldManager.OnGravityChanged -= HandleGravityChanged;
@@ -112,11 +123,12 @@ namespace PlanetSurvival.Missions.Gravity
         {
             m_BallOnFloor = false;
 
-            if (throwBall == null)
+            if (throwBall == null || (m_Grab != null && m_Grab.isSelected))
             {
                 return;
             }
 
+            m_InFreeFlight = false;
             var restPoint = ResolveRestPoint();
             if (restPoint != null)
             {
@@ -135,6 +147,7 @@ namespace PlanetSurvival.Missions.Gravity
                 throwBall.WakeUp();
             }
 
+            GravitySocket.Reseat(traySocket, m_Grab);
             ClearTrail();
         }
 
@@ -148,6 +161,11 @@ namespace PlanetSurvival.Missions.Gravity
             ApplyTrailColor(ResolveGravityType());
         }
 
+        void HandleRelease(SelectExitEventArgs args)
+        {
+            m_InFreeFlight = true;
+        }
+
         void OnTriggerEnter(Collider other)
         {
             if (other == null || throwBall == null)
@@ -155,7 +173,8 @@ namespace PlanetSurvival.Missions.Gravity
                 return;
             }
 
-            if (!IsThrowBall(other))
+            // 持ったままリングに入れたり、飛んでいる間だけ重力を変えたりしても記録しない。
+            if (!IsThrowBall(other) || (m_Grab != null && (m_Grab.isSelected || !m_InFreeFlight)))
             {
                 return;
             }
@@ -165,6 +184,7 @@ namespace PlanetSurvival.Missions.Gravity
                 return;
             }
 
+            m_InFreeFlight = false;
             m_LastHitTime = Time.unscaledTime;
 
             if (OnTargetHit != null)
@@ -243,6 +263,7 @@ namespace PlanetSurvival.Missions.Gravity
 
         void HandleGravityChanged(GravityType type, float acceleration)
         {
+            m_InFreeFlight = false;
             ApplyTrailColor(type);
         }
 

@@ -51,6 +51,10 @@ namespace PlanetSurvival.Core.Mission
         /// <summary>選択中ミッション（未選択時は null）。</summary>
         public MissionData CurrentMission => currentMission;
 
+        /// <summary>シーンを再検索せず、選択中のコントローラから観測記録を取得する。</summary>
+        public IMissionObservations Observations => currentMission != null
+            ? GetController(currentMission.missionId) as IMissionObservations : null;
+
         /// <summary>現在ステップ（無い場合は null）。</summary>
         public MissionStepData CurrentStep => currentStep;
 
@@ -147,14 +151,15 @@ namespace PlanetSurvival.Core.Mission
             var steps = currentMission.steps;
             if (steps == null || steps.Count == 0) return;
 
-            int completedIndex = FindStepIndex(completedStepId);
-            if (completedIndex < 0) completedIndex = currentStepIndex;
-            if (completedIndex >= 0)
-            {
-                MarkCompleted(completedIndex);
-                if (OnStepCompleted != null) OnStepCompleted(steps[completedIndex].stepId);
-                PlayStepSuccessSound();
-            }
+            // 別の装置・未到達のステップ・同じイベントの再通知で、現在の課題を飛ばさない。
+            int completedIndex = currentStepIndex;
+            if (currentStep == null || completedIndex < 0 || IsCompleted(completedIndex) ||
+                currentStep.associatedState != currentState || string.IsNullOrEmpty(completedStepId) ||
+                !string.Equals(currentStep.stepId, completedStepId, StringComparison.Ordinal)) return;
+
+            MarkCompleted(completedIndex);
+            OnStepCompleted?.Invoke(completedStepId);
+            PlayStepSuccessSound();
 
             int nextIndex = FindNextIncompleteStep(completedIndex, steps);
             if (nextIndex < 0)
@@ -328,21 +333,6 @@ namespace PlanetSurvival.Core.Mission
             }
 
             if (OnStepChanged != null) OnStepChanged(currentStep, currentStepIndex);
-        }
-
-        private int FindStepIndex(string stepId)
-        {
-            var steps = currentMission != null ? currentMission.steps : null;
-            if (steps == null || string.IsNullOrEmpty(stepId)) return -1;
-
-            for (int i = 0; i < steps.Count; i++)
-            {
-                var step = steps[i];
-                if (step == null) continue;
-                if (string.Equals(step.stepId, stepId, StringComparison.Ordinal)) return i;
-            }
-
-            return -1;
         }
 
         private int FindNextIncompleteStep(int afterIndex, List<MissionStepData> steps)

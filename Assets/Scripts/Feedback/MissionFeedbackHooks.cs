@@ -55,6 +55,8 @@ namespace PlanetSurvival.Feedback
 
         void ResolveReferences()
         {
+            // 重力台の球は半径も計測条件。吸着演出は子メッシュだけに適用し、親の物理形状を保つ。
+            if (juiceTarget == null) juiceTarget = transform.Find("BallMesh");
             if (juiceTarget == null) juiceTarget = transform;
 
             if (pressableButton == null) pressableButton = GetComponentInChildren<PressableVRButton>(true);

@@ -30,7 +30,9 @@ namespace PlanetSurvival.Core.Interaction
         const float k_DashSpeed = 4.0f;
         const float k_InteractDistance = 3.0f;
         const string k_HelpText =
-            "WASD: 移動 / マウス: 視点 / 左クリック: つかむ・押す / もう一度クリック: はなす / Shift: ダッシュ / 1・2・3: コンソール前・作業台前・資材前へ移動 / G・H・J: 布・砂・小石をつかむ / B: 泥水ボトルをつかむ / K: フラスコをつかむ / L: ろ過ビーカーをつかむ / F: ソケットへ入れる / R: 注水姿勢 / P: 受け口の真上へ移動 / Enter: コンソールの主ボタン / T: 蒸留の電源ボタン / Esc: マウスを離す";
+            "WASD 移動 / Shift ダッシュ / マウス 視点 / 左クリック つかむ・離す・押す / Esc カーソル / Enter 決定\n" +
+            "1 拠点 / 2 水 / 3 資材 / 4 重力 / F 取り付け / M 振り子の重り / N ボールを持つ・投げる\n" +
+            "G・H・J 布・砂・小石 / B 泥水 / K フラスコ / L ろ過ビーカー / R 注ぐ / P 受け口 / T 蒸留";
 
         // ---- 注水検証支援（R / P / 診断ログ）の定数 ----
         // 保持物の実効傾きの目標角。110° > 注水閾値 55°（PourableContainer は
@@ -219,7 +221,13 @@ namespace PlanetSurvival.Core.Interaction
 
             TMP_Text help = CreateOverlayText(overlayObject.transform,
                 new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(12f, -12f),
-                new Vector2(1400f, 30f), 16f, TextAlignmentOptions.TopLeft);
+                new Vector2(1060f, 74f), 16f, TextAlignmentOptions.TopLeft);
+            RectTransform helpRect = help.rectTransform;
+            helpRect.anchorMax = new Vector2(1, 1);
+            helpRect.sizeDelta = new Vector2(-24, 74);
+            help.enableAutoSizing = true;
+            help.fontSizeMin = 10;
+            help.fontSizeMax = 16;
             help.text = k_HelpText;
         }
 
@@ -304,6 +312,13 @@ namespace PlanetSurvival.Core.Interaction
             if (keyboard.digit1Key.wasPressedThisFrame) TeleportTo(new Vector3(0f, 0.01f, 0f), 0f, 5f);
             else if (keyboard.digit2Key.wasPressedThisFrame) TeleportTo(new Vector3(2.4f, 0.01f, -0.85f), 0f, 30f);
             else if (keyboard.digit3Key.wasPressedThisFrame) TeleportTo(new Vector3(-4.5f, 0.01f, 5.6f), 0f, 20f);
+            else if (keyboard.digit4Key.wasPressedThisFrame)
+            {
+                var station = GameObject.Find("GravityStation");
+                if (station != null)
+                    TeleportTo(station.transform.TransformPoint(new Vector3(-0.3f, 0, 1.2f)),
+                        station.transform.eulerAngles.y + 180, 14f);
+            }
 
             // テスト支援：照準合わせなしで対象を直接つかむ／ソケットへ入れる
             // （選択・装着の判定そのものは通常の XR Interaction 経路を通る）
@@ -313,6 +328,8 @@ namespace PlanetSurvival.Core.Interaction
             else if (keyboard.bKey.wasPressedThisFrame) GrabByName("MuddyWaterBottle");
             else if (keyboard.kKey.wasPressedThisFrame) GrabByName("DistillationFlask");
             else if (keyboard.lKey.wasPressedThisFrame) GrabByName("Beaker_Filtration");
+            else if (keyboard.mKey.wasPressedThisFrame) GrabByName("PendulumWeight");
+            else if (keyboard.nKey.wasPressedThisFrame) HoldOrTossBall();
             else if (keyboard.fKey.wasPressedThisFrame) InsertIntoNearestSocket();
             else if (keyboard.rKey.wasPressedThisFrame) TogglePourPose();
             else if (keyboard.pKey.wasPressedThisFrame) AlignPourOriginToReceiver();
@@ -375,6 +392,40 @@ namespace PlanetSurvival.Core.Interaction
             }
         }
 
+        // マウスを勢いよく振れない場合も、視線の方向に一定の速さで投げて比べられる。
+        // リング判定・重力・自動復帰は VR と同じ。ボール以外やリセット済みの選択には作用しない。
+        void HoldOrTossBall()
+        {
+            if (heldInteractable == null)
+            {
+                GrabByName("ThrowBall");
+                return;
+            }
+            if (heldName != "ThrowBall" || mainCamera == null || interactionManager == null ||
+                !(heldInteractable is XRGrabInteractable grab) || !grab.IsSelected(handInteractor)) return;
+            var body = grab.GetComponent<Rigidbody>();
+            if (body == null) return;
+
+            bool restoreThrow = grab.throwOnDetach;
+            grab.throwOnDetach = false;
+            interactionManager.SelectExit(handInteractor, heldInteractable);
+            heldInteractable = null;
+            heldName = string.Empty;
+            if (!body.isKinematic && !grab.isSelected)
+            {
+                body.linearVelocity = mainCamera.transform.forward * 5.5f;
+                body.angularVelocity = Vector3.zero;
+            }
+            if (restoreThrow) StartCoroutine(RestoreThrowAfterDetach(grab));
+        }
+
+        static IEnumerator RestoreThrowAfterDetach(XRGrabInteractable ball)
+        {
+            // XRGrabInteractable.Detach は同じフレームの LateUpdate で実行される。
+            yield return null;
+            if (ball != null) ball.throwOnDetach = true;
+        }
+
         void InsertIntoNearestSocket()
         {
             if (heldInteractable == null || interactionManager == null) return;
@@ -404,7 +455,8 @@ namespace PlanetSurvival.Core.Interaction
             foreach (var kv in candidates)
             {
                 var socket = kv.Value;
-                bool can = socket.CanSelect(select);
+                // XRI の選択フィルター（重力実験台の器具違いなど）も通常の手操作と同じく通す。
+                bool can = interactionManager.IsSelectPossible(socket, select);
                 Debug.Log("[DesktopTest] 装着試行: item=" + itemName + " socket=" + socket.gameObject.name +
                           " dist=" + kv.Key.ToString("F2") + " canSelect=" + can);
                 if (!can) continue;
@@ -788,10 +840,16 @@ namespace PlanetSurvival.Core.Interaction
                 }
             }
 
-            // 2) 保持中はクリックで離すだけ
+            // 2) リセット時に XRI 側で強制解除された選択を持ち越さない。
+            if (heldInteractable != null && !heldInteractable.interactorsSelecting.Contains(handInteractor))
+            {
+                heldInteractable = null;
+                heldName = string.Empty;
+            }
             if (heldInteractable != null)
             {
-                if (hoverLabel != null) hoverLabel.text = heldName;
+                if (hoverLabel != null) hoverLabel.text = heldName == "ThrowBall"
+                    ? "ボール   N で視線の方向へ投げる" : heldName;
                 if (clicked)
                 {
                     interactionManager.SelectExit(handInteractor, heldInteractable);

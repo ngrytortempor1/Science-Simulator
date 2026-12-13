@@ -52,6 +52,8 @@ namespace PlanetSurvival.Feedback
         [SerializeField] TargetThrowStation throwStation = null;
         [SerializeField] GravityMissionController gravityController = null;
 
+        public StationCommand Command => command;
+
         void Awake()
         {
             if (button == null) button = GetComponent<PressableVRButton>();
@@ -84,13 +86,17 @@ namespace PlanetSurvival.Feedback
                     SetGravity(GravityType.Moon);
                     break;
                 case StationCommand.DropBall:
-                    if (dropStation != null) dropStation.TriggerDrop();
+                    if (dropStation != null && (gravityController == null || gravityController.CanMeasure))
+                        dropStation.TriggerDrop();
                     break;
                 case StationCommand.StartSwing:
-                    if (pendulumStation != null) pendulumStation.StartSwing();
+                    if (pendulumStation != null && (gravityController == null || gravityController.CanMeasure))
+                        pendulumStation.StartSwing();
                     break;
                 case StationCommand.RecallBall:
                     if (throwStation != null) throwStation.RecallBall();
+                    // 手で外した鉄球も高い受け口へ戻せる。落下中や手で持っている球は奪わない。
+                    if (dropStation != null && !dropStation.IsMeasuring) dropStation.PrepareBall();
                     break;
                 case StationCommand.SpringDollJump:
                     if (gravityController != null) gravityController.TriggerSpringDollJump();
