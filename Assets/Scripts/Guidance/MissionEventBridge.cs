@@ -46,14 +46,13 @@ namespace PlanetSurvival.Guidance
 
         /// <summary>ミッション1 の収集対象数（布・砂・小石＋泥水ボトル）。レビュー A-1。</summary>
         const int k_GatherTargetTotal = 4;
-        const string k_BottleKey = "bottle";
         const int k_FilterLayerCount = 3;
 
         readonly HashSet<string> m_CompletedMissions = new HashSet<string>(StringComparer.Ordinal);
         readonly HashSet<FilterLayerType> m_InsertedLayers = new HashSet<FilterLayerType>();
-        readonly HashSet<string> m_CollectedItemKeys = new HashSet<string>(StringComparer.Ordinal);
+        bool m_BottleCollected;
 
-        /// <summary>ミッション受注（Briefing 遷移、または isImplemented なミッションの選択）。</summary>
+        /// <summary>ミッション受注（Briefing 遷移時に 1 回）。</summary>
         public event Action<string> OnMissionStarted;
 
         /// <summary>ミッション選択（プレビュー含む）。</summary>
@@ -85,7 +84,7 @@ namespace PlanetSurvival.Guidance
         public event Action<bool> OnDistillationFinished;
 
         /// <summary>収集対象の総数（布・砂・小石・泥水ボトルの 4 対象。レビュー A-1）。</summary>
-        public int GatherTargetTotal { get; private set; }
+        public int GatherTargetTotal => k_GatherTargetTotal;
 
         /// <summary>ミッション完了済みのミッション ID 群（全クリア判定用）。</summary>
         public IReadOnlyCollection<string> CompletedMissions => m_CompletedMissions;
@@ -159,10 +158,8 @@ namespace PlanetSurvival.Guidance
         {
             if (data == null) return;
 
+            // プレビューも選択として通知し、受注は実際に Briefing へ移ったときだけ通知する。
             OnMissionSelectedEvent?.Invoke(data.missionId);
-
-            // 「ミッション受注」= isImplemented なミッションの選択（Briefing 遷移は続けて OnStateChanged で来る）
-            if (data.isImplemented) OnMissionStarted?.Invoke(data.missionId);
         }
 
         void HandleStateChanged(MissionState previous, MissionState next)
@@ -190,14 +187,16 @@ namespace PlanetSurvival.Guidance
             if (next == MissionState.Gathering)
             {
                 m_InsertedLayers.Clear();
-                SyncCollectedItems();
                 PublishGatherProgress();
             }
         }
 
         void HandleStepCompletedEvent(string completedStepId)
         {
-            OnMissionStepCompleted?.Invoke(WaterMissionIdOrDefault, completedStepId);
+            // AdvanceStep のイベント元は 3 ミッションで共通。選択中の実験の ID を保つ。
+            var mission = missionManager != null ? missionManager.CurrentMission : null;
+            if (mission == null) return;
+            OnMissionStepCompleted?.Invoke(mission.missionId, completedStepId);
 
             if (string.Equals(completedStepId, WaterPurificationMissionController.StepAssembleFilter, StringComparison.Ordinal))
             {
@@ -208,7 +207,7 @@ namespace PlanetSurvival.Guidance
         void HandleSessionReset()
         {
             m_InsertedLayers.Clear();
-            m_CollectedItemKeys.Clear();
+            m_BottleCollected = false;
             LastDistillationSafe = false;
             OnMissionInterrupted?.Invoke(string.Empty);
             PublishGatherProgress();
@@ -223,13 +222,13 @@ namespace PlanetSurvival.Guidance
         {
             if (item == null) return;
 
-            m_CollectedItemKeys.Add("layer:" + (int)item.layerType);
             PublishGatherProgress();
         }
 
         void HandleMuddyBottleSelected(SelectEnterEventArgs args)
         {
-            m_CollectedItemKeys.Add(k_BottleKey);
+            // 各層と違い、ボトルには IsCollected がない。開始前の把持も全リセットまで保持する。
+            m_BottleCollected = true;
             PublishGatherProgress();
         }
 
@@ -258,15 +257,12 @@ namespace PlanetSurvival.Guidance
         /// </summary>
         public void PublishGatherProgress()
         {
-            SyncCollectedItems();
-
-            int total = Mathf.Max(k_GatherTargetTotal, GatherTargetTotal);
-            int collected = 0;
+            int total = GatherTargetTotal;
+            int collected = m_BottleCollected ? 1 : 0;
             for (int i = 0; i < (filterLayerItems != null ? filterLayerItems.Length : 0); i++)
             {
                 if (filterLayerItems[i] != null && filterLayerItems[i].IsCollected) collected++;
             }
-            if (m_CollectedItemKeys.Contains(k_BottleKey)) collected++;
 
             OnSubProgressChanged?.Invoke("gather", Mathf.Max(0, total - collected), total);
         }
@@ -291,24 +287,6 @@ namespace PlanetSurvival.Guidance
         void AddInsertedIfSelected(FilterLayerSocket socket, FilterLayerType layer)
         {
             if (socket != null && socket.hasSelection) m_InsertedLayers.Add(layer);
-        }
-
-        void SyncCollectedItems()
-        {
-            m_CollectedItemKeys.RemoveWhere(key =>
-                key.StartsWith("layer:", StringComparison.Ordinal) || key == k_BottleKey);
-
-            if (filterLayerItems != null)
-            {
-                for (int i = 0; i < filterLayerItems.Length; i++)
-                {
-                    var item = filterLayerItems[i];
-                    if (item == null) continue;
-                    if (item.IsCollected) m_CollectedItemKeys.Add("layer:" + (int)item.layerType);
-                }
-            }
-
-            GatherTargetTotal = k_GatherTargetTotal;
         }
 
         // ------------------------------------------------------------------
