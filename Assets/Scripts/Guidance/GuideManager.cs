@@ -247,7 +247,7 @@ namespace PlanetSurvival.Guidance
         {
             if (introSequence == null || introSequence.steps == null || introSequence.steps.Count == 0)
             {
-                SetState(GuideState.GuideToConsole, true);
+                BeginGuideToConsole();
                 return;
             }
 
@@ -410,7 +410,15 @@ namespace PlanetSurvival.Guidance
             int next = m_StepIndex + 1;
             if (next < m_ActiveSequence.steps.Count)
             {
-                StartStep(GuideStepData_At(m_ActiveSequence, next), next);
+                var nextStep = GuideStepData_At(m_ActiveSequence, next);
+                // INTRO_02 は移動待ち。Intro のままだと、最初に動けない人にヒントが届かない。
+                if (m_State == GuideState.Intro && nextStep != null &&
+                    nextStep.completionSource == GuideCompletionSource.ConsoleProximity)
+                {
+                    BeginGuideToConsole();
+                    return;
+                }
+                StartStep(nextStep, next);
                 return;
             }
 
@@ -425,14 +433,12 @@ namespace PlanetSurvival.Guidance
             switch (m_State)
             {
                 case GuideState.Intro:
-                    SetState(GuideState.GuideToConsole, true);
                     BeginGuideToConsole();
                     break;
                 case GuideState.MissionGuiding:
                     // ステップを消費しきったがミッション完了イベント待ち
                     break;
                 case GuideState.MissionCompleted:
-                    SetState(GuideState.GuideToConsole, true);
                     BeginGuideToConsole();
                     break;
                 case GuideState.AllCleared:
@@ -447,30 +453,33 @@ namespace PlanetSurvival.Guidance
 
         void BeginGuideToConsole()
         {
-            // コンソール誘導の文言は導入シーケンスの INTRO_02 を流用する
-            var step = FindStep(introSequence, "INTRO_02");
-            ShowSingleLine(step, introSequence != null ? introSequence.speakerName : "AI ナビ");
+            if (DistanceToConsole() <= ResolveConsoleRadius())
+            {
+                BeginGuideConsoleSelect();
+                return;
+            }
+
+            SetState(GuideState.GuideToConsole, true);
+            ShowConsoleStep("INTRO_02");
+            PointAtConsole();
         }
 
-        /// <summary>
-        /// 1 台詞だけを割り込み表示する（タイマー管理は m_LineActive 側に委ねる）。
-        /// </summary>
-        void ShowSingleLine(GuideStepData step, string speaker)
+        // コンソールへの導入は画面上の字幕に依存せず、既存の空間マーカーでも示す。
+        void PointAtConsole()
         {
-            if (step == null || step.mainLines == null || step.mainLines.Length == 0) return;
+            if (!m_GuideEnabled) return;
+            var anchor = GuideTargetRegistry.GetTarget("Console");
+            if (anchor == null) return;
+            if (markerController != null) markerController.SetTarget(anchor);
+            if (offscreenIndicator != null) offscreenIndicator.SetTarget(anchor);
+        }
 
-            m_CompleteLines = null;
-            m_HintLines = null;
-            m_ActiveLines = step.mainLines;
-            m_HintStage = 0;
-            m_LineIndex = 0;
-            m_LineActive = true;
-            m_LineTimer = step.mainLines[0].ResolveDisplaySeconds();
-
-            if (subtitlePresenter != null && m_GuideEnabled)
-            {
-                subtitlePresenter.ShowLine(speaker, step.mainLines[0], null);
-            }
+        void ShowConsoleStep(string stepId)
+        {
+            m_ActiveSequence = introSequence;
+            var step = FindStep(introSequence, stepId);
+            if (step != null && m_GuideEnabled)
+                StartStep(step, introSequence.steps.IndexOf(step));
         }
 
         static GuideStepData FindStep(GuideSequenceData sequence, string stepId)
@@ -480,8 +489,15 @@ namespace PlanetSurvival.Guidance
 
         void BeginGuideConsoleSelect()
         {
-            ShowSingleLine(FindStep(introSequence, "INTRO_03"),
-                introSequence != null ? introSequence.speakerName : "AI ナビ");
+            SetState(GuideState.GuideConsoleSelect, true);
+            // 最初の選択のみ、水ミッションを提案する。完了後の次の選択はプレイヤーに任せる。
+            if (m_ClearedMissions.Count == 0)
+                ShowConsoleStep("INTRO_03");
+            else
+            {
+                m_ActiveSequence = null;
+                HideSubtitle();
+            }
         }
 
         void BeginMissionGuiding(GuideSequenceData sequence)
@@ -493,12 +509,12 @@ namespace PlanetSurvival.Guidance
             StartStep(sequence.steps[0], 0);
         }
 
-        void BeginMissionCompleted()
+        void BeginMissionCompleted(string missionId)
         {
             SetState(GuideState.MissionCompleted, true);
 
-            // 完了案内は M1_07 相当（設計書 2-2）
-            var step = FindStep(waterSequence, "M1_07");
+            // M1_07 は飲み水完成の台詞。別の実験ではコンソールへの誘導に戻す。
+            var step = FindStep(ResolveSequenceFor(missionId), "M1_07");
             if (step == null || step.mainLines == null || step.mainLines.Length == 0)
             {
                 OnSequenceFinished();
@@ -556,31 +572,22 @@ namespace PlanetSurvival.Guidance
             float distance = DistanceToConsole();
             float radius = ResolveConsoleRadius();
 
-            if (m_State == GuideState.Intro)
+            if (m_State == GuideState.GuideConsoleSelect)
             {
-                float skipRadius = introSequence != null ? introSequence.introSkipRadius : 3f;
-                bool linesDone = m_StepIndex >= (introSequence != null ? introSequence.steps.Count : 0);
-                if (linesDone || distance <= skipRadius)
-                {
-                    SetState(GuideState.GuideToConsole, true);
-                    BeginGuideToConsole();
-                }
+                if (distance > radius * 2f) BeginGuideToConsole();
                 return;
             }
 
             if (distance <= radius)
             {
-                if (m_State == GuideState.GuideToConsole)
-                {
-                    SetState(GuideState.GuideConsoleSelect, true);
-                    BeginGuideConsoleSelect();
-                }
+                BeginGuideConsoleSelect();
+                return;
             }
-            else if (m_State == GuideState.GuideConsoleSelect && distance > radius * 2f)
-            {
-                SetState(GuideState.GuideToConsole, true);
+
+            // 初期位置はちょうど 3 m。境界に立ったままなら最初の案内を最後まで再生する。
+            if (m_State == GuideState.Intro && introSequence != null &&
+                distance < introSequence.introSkipRadius && !Mathf.Approximately(distance, introSequence.introSkipRadius))
                 BeginGuideToConsole();
-            }
         }
 
         float ResolveConsoleRadius()
@@ -595,8 +602,11 @@ namespace PlanetSurvival.Guidance
         float DistanceToConsole()
         {
             Camera camera = ResolveCamera();
-            Vector3 from = camera != null ? camera.transform.position : transform.position;
-            return Vector3.Distance(from, ConsolePosition);
+            if (camera == null) return float.PositiveInfinity;
+            // 床のアンカーと HMD の高さの差を移動距離に含めない（着席・立位で共通）。
+            Vector3 offset = camera.transform.position - ConsolePosition;
+            offset.y = 0f;
+            return offset.magnitude;
         }
 
         Camera ResolveCamera()
@@ -648,8 +658,14 @@ namespace PlanetSurvival.Guidance
             }
 
             var step = CurrentStep;
-            float stage1 = m_State == GuideState.MissionGuiding && step != null ? step.hintDelaySeconds : 25f;
-            float stage2Extra = m_State == GuideState.MissionGuiding && step != null ? step.hint2AdditionalSeconds : 30f;
+            bool inMission = m_State == GuideState.MissionGuiding;
+            if (step == null && m_State != GuideState.GuideToConsole) return;
+            if (inMission && missionManager != null &&
+                (missionManager.CurrentState == MissionState.Result ||
+                 missionManager.CurrentState == MissionState.Explanation)) return;
+            float stage1 = inMission ? step.hintDelaySeconds
+                : introSequence != null ? introSequence.consoleHintSeconds : 20f;
+            float stage2Extra = inMission ? step.hint2AdditionalSeconds : 30f;
 
             m_NoProgressTimer += deltaTime;
 
@@ -672,7 +688,13 @@ namespace PlanetSurvival.Guidance
             var step = CurrentStep;
             GuideLine[] lines = null;
 
-            if (m_State == GuideState.MissionGuiding && step != null)
+            if (m_State == GuideState.GuideConsoleSelect)
+            {
+                // 既にコンソール前にいる人には、移動ではなく選択の案内を再表示する。
+                if (step == null) return;
+                lines = step.mainLines;
+            }
+            else if (m_State == GuideState.MissionGuiding && step != null)
             {
                 lines = stage == 1 ? step.hintLines1 : step.hintLines2;
             }
@@ -720,10 +742,10 @@ namespace PlanetSurvival.Guidance
             var sequence = ResolveSequenceFor(missionId);
             if (sequence == null)
             {
-                if (logEvents) Debug.LogWarning("[Guide] missionId '" + missionId + "' 用のシーケンスが未定義です。");
-                ClearStepRuntime();
-                m_ActiveSequence = sequence;
-                SetState(GuideState.GuideConsoleSelect, false);
+                // 専用シーケンスのないミッションも進行中。コンソールへの引き戻しを止める。
+                HideSubtitle();
+                m_ActiveSequence = null;
+                SetState(GuideState.MissionGuiding, true);
                 return;
             }
 
@@ -739,21 +761,11 @@ namespace PlanetSurvival.Guidance
             m_HintLines = null;
 
             // 実装済みミッションをすべてクリアしたときだけ祝福する。
-            // 実装数が判定できない（Registry 未初期化など）場合は M1_07 相当の完了案内に倒す。
             int required = CountImplementedMissions();
-            if (required <= 0)
-            {
-                BeginMissionCompleted();
-                return;
-            }
-
-            if (m_ClearedMissions.Count >= required)
-            {
+            if (required > 0 && m_ClearedMissions.Count >= required)
                 BeginAllCleared();
-                return;
-            }
-
-            BeginMissionCompleted();
+            else
+                BeginMissionCompleted(missionId);
         }
 
         /// <summary>
@@ -786,7 +798,6 @@ namespace PlanetSurvival.Guidance
 
             if (m_State == GuideState.MissionGuiding || m_State == GuideState.MissionCompleted)
             {
-                SetState(GuideState.GuideToConsole, true);
                 BeginGuideToConsole();
             }
         }
@@ -900,16 +911,11 @@ namespace PlanetSurvival.Guidance
 
         GuideSequenceData ResolveSequenceFor(string missionId)
         {
-            if (waterSequence != null)
-            {
-                if (string.IsNullOrEmpty(waterSequence.missionId) ||
-                    string.Equals(waterSequence.missionId, missionId, StringComparison.Ordinal))
-                {
-                    return waterSequence;
-                }
-            }
-
-            return null;
+            if (waterSequence == null) return null;
+            // 古いアセットの空 ID は水だけに補完し、全ミッションには一致させない。
+            string waterId = string.IsNullOrEmpty(waterSequence.missionId)
+                ? "water_purification" : waterSequence.missionId;
+            return string.Equals(waterId, missionId, StringComparison.Ordinal) ? waterSequence : null;
         }
 
         /// <summary>
@@ -1059,11 +1065,25 @@ namespace PlanetSurvival.Guidance
         /// <param name="enabled">true で有効化。</param>
         public void SetGuideEnabled(bool enabled)
         {
+            if (m_GuideEnabled == enabled) return;
             m_GuideEnabled = enabled;
             if (!enabled)
             {
                 HideSubtitle();
                 ClearVisualGuidance();
+            }
+            else if (m_State == GuideState.Intro)
+            {
+                ReplayCurrentGuide();
+            }
+            else if (m_State == GuideState.GuideToConsole)
+            {
+                ShowConsoleStep("INTRO_02");
+                PointAtConsole();
+            }
+            else if (m_State == GuideState.GuideConsoleSelect && m_ClearedMissions.Count == 0)
+            {
+                ShowConsoleStep("INTRO_03");
             }
             if (logEvents) Debug.Log("[Guide] ガイド " + (enabled ? "ON" : "OFF"));
         }
@@ -1079,12 +1099,10 @@ namespace PlanetSurvival.Guidance
 
             if (m_State == GuideState.Intro)
             {
-                SetState(GuideState.GuideToConsole, true);
                 BeginGuideToConsole();
             }
             else if (m_State == GuideState.GuideToConsole)
             {
-                SetState(GuideState.GuideConsoleSelect, true);
                 BeginGuideConsoleSelect();
             }
         }

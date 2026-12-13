@@ -197,7 +197,10 @@ namespace PlanetSurvival.Guidance
 
         void HandleStepCompletedEvent(string completedStepId)
         {
-            OnMissionStepCompleted?.Invoke(WaterMissionIdOrDefault, completedStepId);
+            // AdvanceStep のイベント元は 3 ミッションで共通。選択中の実験の ID を保つ。
+            var mission = missionManager != null ? missionManager.CurrentMission : null;
+            if (mission == null) return;
+            OnMissionStepCompleted?.Invoke(mission.missionId, completedStepId);
 
             if (string.Equals(completedStepId, WaterPurificationMissionController.StepAssembleFilter, StringComparison.Ordinal))
             {
