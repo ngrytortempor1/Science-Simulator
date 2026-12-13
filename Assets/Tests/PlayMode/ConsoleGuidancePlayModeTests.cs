@@ -146,6 +146,75 @@ namespace PlanetSurvival.Tests.PlayMode
         }
 
         [Test]
+        public void WaterStartsOncePerSelectionIncludingARestart()
+        {
+            var bridge = guide.GetComponent("MissionEventBridge");
+            var started = bridge.GetType().GetEvent("OnMissionStarted");
+            int starts = 0;
+            Action<string> capture = id => { if (id == "water_purification") starts++; };
+            started.AddEventHandler(bridge, capture);
+            try
+            {
+                Call(manager, "SelectMission", "water_purification");
+                Assert.That(starts, Is.EqualTo(1));
+                Call(manager, "ConfirmStartMission");
+                Call(manager, "AdvanceStep", "gather_materials");
+                Assert.That(Field(Step, "stepId"), Is.EqualTo("M1_02"));
+
+                Call(manager, "SelectMission", "water_purification");
+                Assert.That(starts, Is.EqualTo(2));
+                Assert.That(Field(Step, "stepId"), Is.EqualTo("M1_01"));
+            }
+            finally
+            {
+                started.RemoveEventHandler(bridge, capture);
+            }
+        }
+
+        [Test]
+        public void BottleCountsOnceAcrossBriefingAndDoesNotLeakIntoTheNextStepOrRetry()
+        {
+            var bridge = guide.GetComponent("MissionEventBridge");
+            var progress = bridge.GetType().GetEvent("OnSubProgressChanged");
+            int remaining = -1;
+            Action<string, int, int> capture = (key, count, total) => { if (key == "gather") remaining = count; };
+
+            void GrabBottle()
+            {
+                // The controller can advance to assembly before the bridge hears this same grab.
+                Call(Field(bridge, "missionController"), "HandleMuddyBottleSelected", (object)null);
+                Call(bridge, "HandleMuddyBottleSelected", (object)null);
+            }
+
+            progress.AddEventHandler(bridge, capture);
+            try
+            {
+                Call(manager, "SelectMission", "water_purification");
+                GrabBottle();
+                GrabBottle();
+                Call(manager, "ConfirmStartMission");
+                Assert.That(remaining, Is.EqualTo(3));
+                Assert.That(Field(guide, "m_ProgressText"), Is.EqualTo("あと3つ"));
+
+                Call(manager, "ResetAll");
+                Call(manager, "SelectMission", "water_purification");
+                Call(manager, "ConfirmStartMission");
+                Assert.That(remaining, Is.EqualTo(4));
+                foreach (var layer in (Array)Field(bridge, "filterLayerItems"))
+                    Call(layer, "HandleSelectEntered", (object)null);
+                Assert.That(remaining, Is.EqualTo(1));
+                GrabBottle();
+                Assert.That(remaining, Is.EqualTo(0));
+                Assert.That(Field(Step, "stepId"), Is.EqualTo("M1_02"));
+                Assert.That(Field(guide, "m_ProgressText"), Is.Null);
+            }
+            finally
+            {
+                progress.RemoveEventHandler(bridge, capture);
+            }
+        }
+
+        [Test]
         public void WaterStillHasItsOwnGuidanceAndCompletion()
         {
             Call(manager, "SelectMission", "water_purification");

@@ -270,6 +270,7 @@ namespace PlanetSurvival.Guidance
         {
             m_StepIndex = index;
             m_StepConsumed = false;
+            m_ProgressText = null;
             m_LineIndex = 0;
             m_LineTimer = 0f;
             m_LineActive = false;
@@ -864,21 +865,21 @@ namespace PlanetSurvival.Guidance
         {
             if (!string.Equals(key, "gather", StringComparison.Ordinal)) return;
 
-            if (total <= 0 || remaining < 0)
+            // 同じ把持で先に組立へ進んでいれば、遅れて届く収集数で字幕を上書きしない。
+            var step = CurrentStep;
+            if (step == null || step.progressTotal <= 0 || total <= 0 || remaining < 0)
             {
                 m_ProgressText = null;
                 return;
             }
 
-            var step = CurrentStep;
-            string format = step != null && !string.IsNullOrEmpty(step.progressFormat) ? step.progressFormat : "あと{0}つ";
+            string format = !string.IsNullOrEmpty(step.progressFormat) ? step.progressFormat : "あと{0}つ";
             m_ProgressText = remaining > 0 ? string.Format(format, remaining) : "ぜんぶ集まった！";
 
             // 表示中の字幕があれば進捗だけ差し替える
             if (m_LineActive && subtitlePresenter != null && m_GuideEnabled)
             {
-                var current = CurrentStep;
-                var lines = m_HintStage == 0 && current != null ? current.mainLines : m_HintLines;
+                var lines = m_HintStage == 0 ? step.mainLines : m_HintLines;
                 if (lines != null && m_LineIndex >= 0 && m_LineIndex < lines.Length)
                 {
                     string speaker = m_ActiveSequence != null ? m_ActiveSequence.speakerName : "AI ナビ";
