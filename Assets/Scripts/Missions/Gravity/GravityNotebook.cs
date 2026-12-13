@@ -119,21 +119,24 @@ namespace PlanetSurvival.Missions.Gravity
         }
 
         // どの組合せでも、同じ測定法で 2 天体の値を比べる。未測定の値で補完しない。
-        public string Comparison()
+        public string Comparison() => Compare(m_Drops, "落下");
+        public string SwingComparison() => Compare(m_Swings, "振り子");
+
+        static string Compare(GravityReading[] readings, string label)
         {
             int first = -1;
             int last = -1;
             for (int i = 0; i < PlanetCount; i++)
             {
-                if (m_Drops[i].Count == 0) continue;
+                if (readings[i].Count == 0) continue;
                 if (first < 0) first = i;
                 last = i;
             }
-            if (first == last) return "別の天体でも落下時間を測ってみよう。";
-            double ratio = m_Drops[last].MeanSeconds / m_Drops[first].MeanSeconds;
-            double theory = m_Drops[last].ReferenceSeconds / m_Drops[first].ReferenceSeconds;
+            if (first == last) return $"別の天体でも{label}の時間を測ってみよう。";
+            double ratio = readings[last].MeanSeconds / readings[first].MeanSeconds;
+            double theory = readings[last].ReferenceSeconds / readings[first].ReferenceSeconds;
             return FormattableString.Invariant(
-                $"落下：{Name((GravityType)last)}は{Name((GravityType)first)}の {ratio:F2} 倍（理論 {theory:F2} 倍）");
+                $"{label}：{Name((GravityType)last)}は{Name((GravityType)first)}の {ratio:F2} 倍（理論 {theory:F2} 倍）");
         }
     }
 }

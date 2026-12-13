@@ -95,6 +95,12 @@ static class GravityChecks
         Check(book.ResultText().Contains("0.62 / 0.61"), "invariant output");
         Check(book.Comparison().Contains("月は地球の 2.44 倍"), "measured ratio");
         Check(book.Comparison().Contains("理論 2.46 倍"), "theory ratio");
+        Check(book.SwingComparison().Contains("月は火星の 1.52 倍"), "compare only measured pendulum pair");
+        Check(book.SwingComparison().Contains("理論 1.52 倍"), "pendulum reference ratio");
+        Near(GravityInstruments.FallSeconds(1.85, 9.81 / 4) / GravityInstruments.FallSeconds(1.85, 9.81),
+            2, 1e-12, "fall scales as inverse square root");
+        Near(GravityInstruments.PeriodSeconds(1, 9.81 / 4, 30) / GravityInstruments.PeriodSeconds(1, 9.81, 30),
+            2, 1e-12, "finite-angle period scales as inverse square root");
         book = new GravityNotebook(1.85);
         Check(!book.Complete && !book.TargetHit && book.SwingPlanets + book.DropPlanets == 0, "new session");
     }
