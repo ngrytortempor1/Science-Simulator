@@ -5,6 +5,7 @@ using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.TestTools;
+using UnityEngine.XR.Interaction.Toolkit.Inputs.Simulation;
 
 namespace PlanetSurvival.Tests.PlayMode
 {
@@ -30,6 +31,7 @@ namespace PlanetSurvival.Tests.PlayMode
         [UnitySetUp]
         public IEnumerator SetUp()
         {
+            SceneManager.sceneLoaded += OnSceneLoadedDisableSimulator;
             SceneManager.LoadScene("PlanetSurvivalMain", LoadSceneMode.Single);
             yield return null;
             var host = GameObject.Find("Services/Guide");
@@ -53,7 +55,18 @@ namespace PlanetSurvival.Tests.PlayMode
         [TearDown]
         public void TearDown()
         {
+            SceneManager.sceneLoaded -= OnSceneLoadedDisableSimulator;
             if (eye != null) UnityEngine.Object.Destroy(eye.gameObject);
+        }
+
+        static void OnSceneLoadedDisableSimulator(Scene scene, LoadSceneMode mode)
+        {
+            SceneManager.sceneLoaded -= OnSceneLoadedDisableSimulator;
+            foreach (var simulator in UnityEngine.Object.FindObjectsByType<XRDeviceSimulator>(
+                         FindObjectsInactive.Include, FindObjectsSortMode.None))
+            {
+                if (simulator != null) simulator.gameObject.SetActive(false);
+            }
         }
 
         [Test]

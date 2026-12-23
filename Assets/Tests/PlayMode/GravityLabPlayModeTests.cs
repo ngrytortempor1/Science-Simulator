@@ -4,6 +4,7 @@ using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.TestTools;
+using UnityEngine.XR.Interaction.Toolkit.Inputs.Simulation;
 using UnityEngine.XR.Interaction.Toolkit.Interactables;
 using UnityEngine.XR.Interaction.Toolkit.Interactors;
 
@@ -24,6 +25,7 @@ namespace PlanetSurvival.Tests.PlayMode
         {
             m_CaptureFramerate = Time.captureFramerate;
             Time.captureFramerate = 30;
+            SceneManager.sceneLoaded += OnSceneLoadedDisableSimulator;
             SceneManager.LoadScene("PlanetSurvivalMain", LoadSceneMode.Single);
             yield return null;
             yield return null;
@@ -38,8 +40,19 @@ namespace PlanetSurvival.Tests.PlayMode
         public IEnumerator TearDown()
         {
             Time.captureFramerate = m_CaptureFramerate;
+            SceneManager.sceneLoaded -= OnSceneLoadedDisableSimulator;
             if (m_Manager != null) Call(m_Manager, "ResetAll");
             yield return null;
+        }
+
+        static void OnSceneLoadedDisableSimulator(Scene scene, LoadSceneMode mode)
+        {
+            SceneManager.sceneLoaded -= OnSceneLoadedDisableSimulator;
+            foreach (var simulator in Object.FindObjectsByType<XRDeviceSimulator>(
+                         FindObjectsInactive.Include, FindObjectsSortMode.None))
+            {
+                if (simulator != null) simulator.gameObject.SetActive(false);
+            }
         }
 
         [UnityTest]
@@ -182,6 +195,7 @@ namespace PlanetSurvival.Tests.PlayMode
         static void Press(string name)
         {
             var button = ComponentAt(name, "PressableVRButton");
+            button.GetType().GetField("lastPressTime", BindingFlags.Instance | BindingFlags.NonPublic)?.SetValue(button, -1000f);
             button.GetType().GetMethod("Press", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(button, null);
         }
 
