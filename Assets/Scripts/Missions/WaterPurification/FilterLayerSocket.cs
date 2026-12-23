@@ -7,7 +7,7 @@ using UnityEngine.XR.Interaction.Toolkit.Interactors;
 namespace PlanetSurvival.Missions.WaterPurification
 {
     /// <summary>
-    /// ろ過筒の 3 層ソケット。層種別と 1 段下の装着状況を検証し、布 → 砂 → 小石の順序を強制する。
+    /// ろ過筒の 3 層ソケット。層種別と 1 段下の装着状況を検証し、布 → 小石 → 砂の順序を強制する。
     /// </summary>
     public class FilterLayerSocket : XRSocketInteractor
     {

@@ -132,14 +132,14 @@ namespace PlanetSurvival.Missions.WaterPurification
                     TryCompleteGathering();
                     PumpStepProgress();
                     if (!m_AssembleStepCompleted)
-                        ShowHint("ろ過装置", "下から布→砂→小石の順ではめよう");
+                        ShowHint("ろ過装置", FiltrationUnit.AssemblyHint);
                     else if (!m_PourStepCompleted)
                         ShowHint("泥水ボトル", "ろ過筒の上から泥水を注ごう");
                     else
                         ShowHint("蒸留装置", "ろ過した水をフラスコで蒸留しよう");
                     break;
                 case MissionState.Result:
-                    ShowHint("蒸留装置", "飲み水が完成したよ！");
+                    ShowHint("蒸留装置", "蒸留できたよ！実際の実験では飲まないでね");
                     break;
                 case MissionState.Idle:
                 case MissionState.Completed:
@@ -228,7 +228,7 @@ namespace PlanetSurvival.Missions.WaterPurification
 
             m_GatherStepCompleted = true;
             AdvanceStep(StepGatherMaterials);
-            ShowHint("ろ過装置", "下から布→砂→小石の順ではめよう");
+            ShowHint("ろ過装置", FiltrationUnit.AssemblyHint);
         }
 
         void HandleFiltrationTargetReached()
@@ -269,7 +269,7 @@ namespace PlanetSurvival.Missions.WaterPurification
             {
                 m_PourStepCompleted = true;
                 AdvanceStep(StepPourFilter);
-                ShowHint("蒸留装置", "まだにごっているね。次は蒸留しよう！");
+                ShowHint("蒸留装置", "ろ過水をフラスコに移して、蒸留しよう！");
             }
 
             if (m_PourStepCompleted && m_DistillConditionMet && !m_DistillStepCompleted)

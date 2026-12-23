@@ -13,6 +13,8 @@ namespace PlanetSurvival.Missions.WaterPurification
     /// </summary>
     public class FiltrationUnit : MonoBehaviour
     {
+        internal const string AssemblyHint = "下から布→小石→砂の順ではめよう";
+
         const float k_TurbidityMultiplier = 0.25f;
         const float k_MinOutputTurbidity = 0.18f;
         const float k_MaxOutputTurbidity = 0.30f;
@@ -51,7 +53,7 @@ namespace PlanetSurvival.Missions.WaterPurification
             clothSocket != null && sandSocket != null && gravelSocket != null &&
             clothSocket.hasSelection && sandSocket.hasSelection && gravelSocket.hasSelection;
 
-        /// <summary>受けビーカーの水量が目標値（0.50）に達した時に 1 回だけ発火する。</summary>
+        /// <summary>受けビーカー内のろ過水が目標値（0.50）に達した時に 1 回だけ発火する。</summary>
         public event Action OnFiltrationTargetReached;
 
         /// <summary>ろ過筒へ水が通った（滴下が始まった）時に発火する。</summary>
@@ -169,7 +171,6 @@ namespace PlanetSurvival.Missions.WaterPurification
         void Update()
         {
             UpdateDripParticles();
-            CheckTargetReached(receivingBeaker);
         }
 
         /// <summary>
@@ -186,7 +187,7 @@ namespace PlanetSurvival.Missions.WaterPurification
             if (!IsFilterReady)
             {
                 LogRejection("IsFilterReady=false（3層ソケットの hasSelection が揃っていない）");
-                ShowHint("ろ過装置", "先に3層を組み立てよう！");
+                ShowHint("ろ過装置", AssemblyHint);
                 return;
             }
 
@@ -200,7 +201,11 @@ namespace PlanetSurvival.Missions.WaterPurification
             }
 
             float outputTurbidity = Mathf.Clamp(inputTurbidity * k_TurbidityMultiplier, k_MinOutputTurbidity, k_MaxOutputTurbidity);
-            beaker.AddWater(amount * k_TransferRatio, outputTurbidity);
+            if (!beaker.AddFilteredWater(amount * k_TransferRatio, outputTurbidity))
+            {
+                ShowHint("ろ過装置", "ビーカーが満杯だよ。空にしてから試そう");
+                return;
+            }
 
             if (!m_LoggedFirstReceive)
             {
@@ -253,44 +258,31 @@ namespace PlanetSurvival.Missions.WaterPurification
 
         void HandleInvalidLayerAttempted(FilterLayerItem item)
         {
-            // 順序・層種別違いは失敗操作として clog_error（InteractionSoundType.Failure）を鳴らす。
-            // 鳴らすのは見た目で「入れようとした」と分かるアイテム付きの試行に限る
-            // （item が null の空振りまで鳴らすとホバー中の毎フレーム再生になりうるため）。
+            var next = NextMissingSocket();
+            if (next == null)
+                return;
+
+            // 隣接ソケットの判定範囲は重なる。正しい資材の通過や装着済みの資材は失敗扱いにしない。
             if (item != null)
+            {
+                var target = item.layerType == FilterLayerType.Cloth ? clothSocket :
+                    item.layerType == FilterLayerType.Gravel ? gravelSocket : sandSocket;
+                if (target == next || (target != null && target.hasSelection))
+                    return;
+
                 PlayFailureCue(item.transform.position);
-
-            var socket = FindSocketForHint(item);
-            if (socket == null)
-            {
-                ShowHint("ろ過装置", "下から 布 → 砂 → 小石 の順にはめよう！");
-                return;
             }
 
-            if (socket.prerequisiteSocket != null && !socket.prerequisiteSocket.hasSelection)
-            {
-                ShowHint("ろ過装置", $"まずは『{LayerDisplayName(socket.prerequisiteSocket.requiredLayer)}』からはめよう！");
-                return;
-            }
-
-            ShowHint("ろ過装置", $"ここには『{LayerDisplayName(socket.requiredLayer)}』をはめよう！");
+            ShowHint("ろ過装置", $"次は『{LayerDisplayName(next.requiredLayer)}』をはめよう！");
         }
 
-        FilterLayerSocket FindSocketForHint(FilterLayerItem item)
+        FilterLayerSocket NextMissingSocket()
         {
-            if (item != null)
-            {
-                if (item.layerType == FilterLayerType.Cloth)
-                    return clothSocket;
-                if (item.layerType == FilterLayerType.Sand)
-                    return sandSocket;
-                return gravelSocket;
-            }
-
             if (clothSocket != null && !clothSocket.hasSelection)
                 return clothSocket;
-            if (sandSocket != null && !sandSocket.hasSelection)
-                return sandSocket;
-            return gravelSocket;
+            if (gravelSocket != null && !gravelSocket.hasSelection)
+                return gravelSocket;
+            return sandSocket != null && !sandSocket.hasSelection ? sandSocket : null;
         }
 
         static string LayerDisplayName(FilterLayerType layerType)
@@ -368,7 +360,13 @@ namespace PlanetSurvival.Missions.WaterPurification
             if (m_TargetReached || beaker == null)
                 return;
 
-            if (beaker.waterAmount < k_TargetWaterAmount)
+            if (beaker.turbidity > k_MaxOutputTurbidity)
+            {
+                ShowHint("ろ過装置", "泥水が混ざったよ。ビーカーを空にして試そう");
+                return;
+            }
+
+            if (beaker.FilteredWaterAmount < k_TargetWaterAmount)
                 return;
 
             m_TargetReached = true;

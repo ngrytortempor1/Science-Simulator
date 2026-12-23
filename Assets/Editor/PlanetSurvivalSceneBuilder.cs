@@ -147,8 +147,8 @@ namespace PlanetSurvival.EditorTools
         static readonly Vector3 CondenserOutletLocal = new Vector3(0.450f, 0.150f, 0f);
         static readonly Vector3 DistillateBeakerLocal = new Vector3(0.650f, k_WorkbenchTopY, 0f);
         const float k_SocketClothY = 0.200f;
-        const float k_SocketSandY = 0.225f;
-        const float k_SocketGravelY = 0.290f;
+        const float k_SocketGravelY = 0.225f;
+        const float k_SocketSandY = 0.290f;
         const float k_BeakerSocketY = 0.015f;
         const float k_FilterTopReceiverY = 0.400f;
         const float k_FilterTopReceiverRadius = 0.065f;
@@ -739,13 +739,13 @@ namespace PlanetSurvival.EditorTools
             filterTube.name = "FilterTube";
             context.FilterTube = filterTube.transform;
 
-            // 3 層ソケット（ARCHITECTURE.md 7.2 のローカル座標 / 順序: 布 → 砂 → 小石）
+            // 3 層ソケット（下から布 → 小石 → 砂。上から注いだ水は逆順に通る）
             FilterLayerSocket clothSocket = CreateFilterLayerSocket(unitObject.transform, "Socket_Cloth",
                 k_SocketClothY, FilterLayerType.Cloth, null);
-            FilterLayerSocket sandSocket = CreateFilterLayerSocket(unitObject.transform, "Socket_Sand",
-                k_SocketSandY, FilterLayerType.Sand, clothSocket);
             FilterLayerSocket gravelSocket = CreateFilterLayerSocket(unitObject.transform, "Socket_Gravel",
-                k_SocketGravelY, FilterLayerType.Gravel, sandSocket);
+                k_SocketGravelY, FilterLayerType.Gravel, clothSocket);
+            FilterLayerSocket sandSocket = CreateFilterLayerSocket(unitObject.transform, "Socket_Sand",
+                k_SocketSandY, FilterLayerType.Sand, gravelSocket);
 
             context.ClothSocket = clothSocket;
             context.SandSocket = sandSocket;
@@ -2306,7 +2306,7 @@ namespace PlanetSurvival.EditorTools
             }
 
             // ---- HeaterPlate（LargeStation）: 加熱プレート ----
-            Transform heater = context.Heater != null ? context.Heater.transform : null;
+            Transform heater = context.HeaterModel;
             if (heater == null && context.DistillationTransform != null)
             {
                 heater = FindDescendant(context.DistillationTransform, "HeaterPlate");
@@ -3341,7 +3341,7 @@ namespace PlanetSurvival.EditorTools
             missionWater.isImplemented = true;
             missionWater.title = "水のろ過・蒸留";
             missionWater.summary = "惑星の泥水を、ろ過と蒸留の2つの方法できれいにしていく実験です。";
-            missionWater.objective = "惑星の泥水から飲める水を作ろう！";
+            missionWater.objective = "惑星の泥水をろ過して、蒸留と比べよう！";
             missionWater.accentColor = new Color(0.15f, 0.72f, 0.95f);
             missionWater.targetObjectIds = new[]
             {
@@ -3362,7 +3362,7 @@ namespace PlanetSurvival.EditorTools
                     stepId = WaterPurificationMissionController.StepAssembleFilter,
                     associatedState = MissionState.Experimenting,
                     shortGuideTitle = "ろ過装置を組もう",
-                    shortGuideBody = "下から 布（ぬの）→ 砂（すな）→ 小石（こいし）の順にはめよう",
+                    shortGuideBody = "下から 布（ぬの）→ 小石（こいし）→ 砂（すな）の順にはめよう",
                     targetObjectId = k_TargetFiltrationUnit,
                 },
                 new MissionStepData
@@ -3378,17 +3378,14 @@ namespace PlanetSurvival.EditorTools
                     stepId = WaterPurificationMissionController.StepDistillWater,
                     associatedState = MissionState.Experimenting,
                     shortGuideTitle = "蒸留（じょうりゅう）しよう",
-                    shortGuideBody = "フラスコを加熱台（かねつだい）にのせて 電源（でんげん）を押そう",
+                    shortGuideBody = "ろ過水をフラスコに移し、加熱台にのせて電源を押そう",
                     targetObjectId = k_TargetDistillationUnit,
                 },
             };
-            // 予想 / 結果 / 原理は ARCHITECTURE.md 7.1 節 6 の文言をそのまま使用する
-            missionWater.predictionText = "泥をこす（ろ過する）だけで飲める水になるかな？";
-            missionWater.resultText = "ろ過で大きな砂や泥は取れてきれいになったけれど、うすいにごりが残った。" +
-                                      "さらに蒸留すると、完全に透き通った飲み水ができた！";
-            missionWater.principleText = "【ろ過】小石→砂→布とすき間を細かくすることで、大きな粒から順にこし取る。" +
-                                         "【蒸留】水を温めて水蒸気（気体）にし、冷やして液体に戻すことで、" +
-                                         "水に溶けた不純物を残して純粋な水だけを取り出せる。";
+            missionWater.predictionText = "ろ過だけで、水に溶けた塩も取り除けるかな？";
+            missionWater.resultText = "ろ過でにごりが減り、さらに蒸留すると透明な水が集まった。実際の実験では、透明に見えても飲まないでね。";
+            missionWater.principleText = "【ろ過】この装置では水は上から砂→小石→布の順に通る。砂が泥の粒をとらえ、小石が砂を支える。水に溶けた塩は通り抜ける。" +
+                                         "【蒸留】水を熱して出た水蒸気を冷やすと、塩を容器に残して水を集められる。";
             EditorUtility.SetDirty(missionWater);
 
             // ---- ミッション 2「重力体感実験」（W6 追加。§3.6 のとおり isImplemented = true へ切替） ----

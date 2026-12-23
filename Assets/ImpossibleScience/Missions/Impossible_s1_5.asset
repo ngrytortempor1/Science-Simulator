@@ -1,0 +1,36 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 37dcf89b99e0d0343bb68137ec4c2194, type: 3}
+  m_Name: Impossible_s1_5
+  m_EditorClassIdentifier: Assembly-CSharp::PlanetSurvival.Core.Data.MissionData
+  missionId: impossible_s1-5
+  displayOrder: 8
+  isImplemented: 1
+  title: "重力を切って落としてみる"
+  summary: "地球と月で、同じ高さから球を落とす。空気抵抗はなし。"
+  objective: "地球と月で、同じ高さから球を落とす。空気抵抗はなし。"
+  accentColor: {r: .14, g: .32, b: .42, a: 1}
+  targetObjectIds: []
+  steps:
+  - stepId: impossible_prepare
+    associatedState: 2
+    shortGuideTitle: "条件を予想"
+    shortGuideBody: "地球と月で先に床へ着くのは？"
+    targetObjectId:
+  - stepId: impossible_record
+    associatedState: 3
+    shortGuideTitle: "2条件を観測"
+    shortGuideBody: "2条件の結果を記録して比べよう。"
+    targetObjectId:
+  predictionText: "地球と月で先に床へ着くのは？"
+  resultText: "2条件の記録が完了しました。"
+  principleText: "同じ高さから静かに落とすと、重力加速度が大きい方が短時間で着く。時間は√(2h/g)。重力なしで押さなければ止まったまま。空気抵抗・地形は省略。"

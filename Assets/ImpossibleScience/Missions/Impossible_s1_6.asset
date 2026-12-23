@@ -1,0 +1,36 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 37dcf89b99e0d0343bb68137ec4c2194, type: 3}
+  m_Name: Impossible_s1_6
+  m_EditorClassIdentifier: Assembly-CSharp::PlanetSurvival.Core.Data.MissionData
+  missionId: impossible_s1-6
+  displayOrder: 9
+  isImplemented: 1
+  title: "電池の中の宅配便"
+  summary: "電子を届けて銅イオンを銅の原子に戻そう。使える亜鉛の原子は2個だけ！"
+  objective: "電子を届けて銅イオンを銅の原子に戻そう。使える亜鉛の原子は2個だけ！"
+  accentColor: {r: .14, g: .32, b: .42, a: 1}
+  targetObjectIds: []
+  steps:
+  - stepId: impossible_prepare
+    associatedState: 2
+    shortGuideTitle: "条件を予想"
+    shortGuideBody: "銅イオンを1個から3個に増やすと、何個を銅の原子に戻せる？"
+    targetObjectId:
+  - stepId: impossible_record
+    associatedState: 3
+    shortGuideTitle: "2条件を観測"
+    shortGuideBody: "2条件の結果を記録して比べよう。"
+    targetObjectId:
+  predictionText: "銅イオンを1個から3個に増やすと、何個を銅の原子に戻せる？"
+  resultText: "2条件の記録が完了しました。"
+  principleText: "亜鉛原子がイオンになると電子を2個送り、銅イオンは2個受け取って銅になる。電線では電子、液の中ではイオンが動く。数だけ追うダニエル電池の模型だよ。"

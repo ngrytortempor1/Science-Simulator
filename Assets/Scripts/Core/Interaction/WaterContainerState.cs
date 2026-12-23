@@ -30,6 +30,18 @@ namespace PlanetSurvival.Core.Interaction
         [Range(0f, 1f)]
         public float turbidity;
 
+        // 容器内に残る、ろ過筒を通った水だけを計量する。直接注いだ水は含めない。
+        internal float FilteredWaterAmount { get; private set; }
+
+        internal bool AddFilteredWater(float amount, float outputTurbidity)
+        {
+            float before = waterAmount;
+            AddWater(amount, outputTurbidity);
+            if (waterAmount <= before) return false;
+            FilteredWaterAmount += waterAmount - before;
+            return true;
+        }
+
         [SerializeField] private Transform liquidMeshTransform;
         [SerializeField] private Renderer liquidRenderer;
 
@@ -97,7 +109,10 @@ namespace PlanetSurvival.Core.Interaction
         {
             if (amount <= 0f) return;
 
+            float before = waterAmount;
             waterAmount = Mathf.Clamp01(waterAmount - amount);
+            // 濁度と同様に均一な混合を仮定し、取り出した分を差し引く。
+            FilteredWaterAmount *= before > 0f ? waterAmount / before : 0f;
             UpdateVisuals();
         }
 
@@ -108,6 +123,7 @@ namespace PlanetSurvival.Core.Interaction
         /// <param name="turb">設定する濁度 (0.0〜1.0)。</param>
         public void SetState(float amount, float turb)
         {
+            FilteredWaterAmount = 0f;
             waterAmount = Mathf.Clamp01(amount);
             turbidity = Mathf.Clamp01(turb);
             UpdateVisuals();

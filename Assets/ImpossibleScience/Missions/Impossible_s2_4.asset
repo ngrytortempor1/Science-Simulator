@@ -1,0 +1,36 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 37dcf89b99e0d0343bb68137ec4c2194, type: 3}
+  m_Name: Impossible_s2_4
+  m_EditorClassIdentifier: Assembly-CSharp::PlanetSurvival.Core.Data.MissionData
+  missionId: impossible_s2-4
+  displayOrder: 14
+  isImplemented: 1
+  title: "雲のエレベーター"
+  summary: "30℃の空気に乗って上昇！ 水滴が生まれる高さを変えてみよう。"
+  objective: "30℃の空気に乗って上昇！ 水滴が生まれる高さを変えてみよう。"
+  accentColor: {r: .14, g: .32, b: .42, a: 1}
+  targetObjectIds: []
+  steps:
+  - stepId: impossible_prepare
+    associatedState: 2
+    shortGuideTitle: "条件を予想"
+    shortGuideBody: "地上の露点を10℃から26℃にすると、雲の底は？"
+    targetObjectId:
+  - stepId: impossible_record
+    associatedState: 3
+    shortGuideTitle: "2条件を観測"
+    shortGuideBody: "2条件の結果を記録して比べよう。"
+    targetObjectId:
+  predictionText: "地上の露点を10℃から26℃にすると、雲の底は？"
+  resultText: "2条件の記録が完了しました。"
+  principleText: "上空は気圧が低いので、空気はふくらんで冷えるよ。気温が露点まで下がると水滴ができる。1 kmで気温は10℃、露点は2℃下がるとした目安だよ。"

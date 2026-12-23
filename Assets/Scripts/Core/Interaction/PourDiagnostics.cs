@@ -66,7 +66,7 @@ namespace PlanetSurvival.Core.Interaction
         }
 
         /// <summary>
-        /// 手動ダンプ（F9）と自動ダンプ（注ぎ姿勢中の 0.5 秒間隔）を処理する。
+        /// 手動ダンプ（F7）と自動ダンプ（注ぎ姿勢中の 0.5 秒間隔）を処理する。
         /// </summary>
         void Update()
         {
@@ -89,12 +89,12 @@ namespace PlanetSurvival.Core.Interaction
             }
         }
 
-        /// <summary>F9（Keyboard.current.f9Key）の押下で手動ダンプを出す。</summary>
+        /// <summary>F7（Keyboard.current.f7Key）の押下で手動ダンプを出す。</summary>
         void TickManualKey()
         {
             var keyboard = Keyboard.current;
             if (keyboard == null) return;
-            if (!keyboard.f9Key.wasPressedThisFrame) return;
+            if (!keyboard.f7Key.wasPressedThisFrame) return;
 
             DumpAll("manual");
         }

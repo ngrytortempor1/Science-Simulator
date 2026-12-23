@@ -1,0 +1,36 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 37dcf89b99e0d0343bb68137ec4c2194, type: 3}
+  m_Name: Impossible_s2_3
+  m_EditorClassIdentifier: Assembly-CSharp::PlanetSurvival.Core.Data.MissionData
+  missionId: impossible_s2-3
+  displayOrder: 13
+  isImplemented: 1
+  title: "葉っぱの脱出ゲート"
+  summary: "水の粒になって葉脈へ！ 出口の気孔は表に2個、裏に8個。片面にバリアを張ろう。"
+  objective: "水の粒になって葉脈へ！ 出口の気孔は表に2個、裏に8個。片面にバリアを張ろう。"
+  accentColor: {r: .14, g: .32, b: .42, a: 1}
+  targetObjectIds: []
+  steps:
+  - stepId: impossible_prepare
+    associatedState: 2
+    shortGuideTitle: "条件を予想"
+    shortGuideBody: "空へ逃げる水の合計が少なくなるのは、どちらをふさいだとき？"
+    targetObjectId:
+  - stepId: impossible_record
+    associatedState: 3
+    shortGuideTitle: "2条件を観測"
+    shortGuideBody: "2条件の結果を記録して比べよう。"
+    targetObjectId:
+  predictionText: "空へ逃げる水の合計が少なくなるのは、どちらをふさいだとき？"
+  resultText: "2条件の記録が完了しました。"
+  principleText: "葉から水蒸気が出るのが蒸散。表をふさぐと17点、気孔の多い裏をふさぐと5点。気孔の位置は植物によって違う。開いた面から同じ時間に、気孔1個につき2点、気孔以外から1点が出る模型だ。"

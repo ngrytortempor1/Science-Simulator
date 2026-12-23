@@ -1,0 +1,36 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 37dcf89b99e0d0343bb68137ec4c2194, type: 3}
+  m_Name: Impossible_s1_1
+  m_EditorClassIdentifier: Assembly-CSharp::PlanetSurvival.Core.Data.MissionData
+  missionId: impossible_s1-1
+  displayOrder: 4
+  isImplemented: 1
+  title: "鏡で探査車を起こす"
+  summary: "信号を送る鏡の角度を変え、入射角と反射角を記録しよう。"
+  objective: "信号を送る鏡の角度を変え、入射角と反射角を記録しよう。"
+  accentColor: {r: .14, g: .32, b: .42, a: 1}
+  targetObjectIds: []
+  steps:
+  - stepId: impossible_prepare
+    associatedState: 2
+    shortGuideTitle: "条件を予想"
+    shortGuideBody: "入射角を20°から50°にすると反射角は？"
+    targetObjectId:
+  - stepId: impossible_record
+    associatedState: 3
+    shortGuideTitle: "2条件を観測"
+    shortGuideBody: "2条件の結果を記録して比べよう。"
+    targetObjectId:
+  predictionText: "入射角を20°から50°にすると反射角は？"
+  resultText: "2条件の記録が完了しました。"
+  principleText: "入射角も反射角も鏡に垂直な線から測る。平らな鏡では、この二つの角が同じ。屈折・鏡の曲がり・光の弱まりは扱わない。"

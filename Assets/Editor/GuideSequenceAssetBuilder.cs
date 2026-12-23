@@ -166,7 +166,7 @@ namespace PlanetSurvival.EditorTools
             var gather = MakeStep(k_StepM1_01,
                 GuideCompletionSource.MissionStepEvent,
                 WaterPurificationMissionController.StepGatherMaterials,
-                Lines("飲み水を作ろう！遠くの資材エリアで\n布・砂・小石と、泥水の入ったボトルを集めよう。"),
+                Lines("ろ過と蒸留を比べよう！遠くの資材エリアで\n布・小石・砂と泥水ボトルを集めよう。"),
                 Lines("光っているものを、手を近づけて\nグリップボタンで掴んでみよう。"),
                 Lines("泥水のボトルも忘れずに！\n光っている場所を順番に回ろう。"),
                 25f,
@@ -180,31 +180,31 @@ namespace PlanetSurvival.EditorTools
             // M1_02〜M1_04: 装着（socket 購読で分割進行。レビュー A-2）
             var cloth = MakeLayerStep(k_StepM1_02, FilterLayerType.Cloth,
                 "集まったね！作業台へ戻って、\nまず一番下に「布」をセットしよう。",
-                "ろ過筒の投入口が光っているよ。\n布を近づけて離してみよう。");
+                "ろ過筒の上の印を目指そう。\n布を一番下に近づけて離してね。");
             cloth.markerTargetId = "FilterTube";
             cloth.highlightTargetIds = new[] { "FilterTubeOpening", "Item_Cloth" };
             steps.Add(cloth);
 
-            var sand = MakeLayerStep(k_StepM1_03, FilterLayerType.Sand,
-                "いいぞ！次は布の上に「砂」を\n重ねてセットしよう。",
-                "下から布→砂→小石の順だよ。\n砂をろ過筒に近づけよう。");
-            sand.markerTargetId = "FilterTube";
-            sand.highlightTargetIds = new[] { "FilterTubeOpening", "Item_Sand" };
-            steps.Add(sand);
-
-            var gravel = MakeLayerStep(k_StepM1_04, FilterLayerType.Gravel,
-                "最後は「小石」だ。細かいゴミから\n大きなゴミまで止める層を作るよ。",
-                "小石をろ過筒の一番上に\nセットしてみよう。");
+            var gravel = MakeLayerStep(k_StepM1_03, FilterLayerType.Gravel,
+                "次は布の上に「小石」を置こう。\n小石は上に重ねる砂を支えるよ。",
+                "下から布→小石→砂の順だよ。\n小石をろ過筒に近づけよう。");
             gravel.markerTargetId = "FilterTube";
             gravel.highlightTargetIds = new[] { "FilterTubeOpening", "Item_Pebble" };
             steps.Add(gravel);
+
+            var sand = MakeLayerStep(k_StepM1_04, FilterLayerType.Sand,
+                "最後は一番上に「砂」を置こう。\n砂の層が泥の粒をとらえるよ。",
+                "小石の上に砂を重ねよう。\n水は砂→小石→布の順に流れるよ。");
+            sand.markerTargetId = "FilterTube";
+            sand.highlightTargetIds = new[] { "FilterTubeOpening", "Item_Sand" };
+            steps.Add(sand);
 
             var pour = MakeStep(k_StepM1_05,
                 GuideCompletionSource.MissionStepEvent,
                 WaterPurificationMissionController.StepPourFilter,
                 Lines("ろ過そうちが完成！泥水を上から\n注いで、ゴミを取りのぞこう。"),
                 Lines("泥水ボトルを掴んで、\nろ過筒の上で傾けてみよう。"),
-                Lines("ろ過筒の口が光っているよ。\nボトルを近づけて傾けよう。"),
+                Lines("ろ過筒の真上にボトルの口を合わせて、\n少しずつ傾けよう。"),
                 25f,
                 30f);
             pour.markerTargetId = "FilterTube";
@@ -214,19 +214,19 @@ namespace PlanetSurvival.EditorTools
             var distill = MakeStep(k_StepM1_06,
                 GuideCompletionSource.MissionStepEvent,
                 WaterPurificationMissionController.StepDistillWater,
-                Lines("見た目はきれいでも、まだ菌が残るよ。\n水を温めて「蒸留（じょうりゅう）」しよう！"),
-                Lines("フラスコを加熱プレートに置いて、\nボタンを押そう。"),
+                Lines("ろ過では溶けた塩を取り除けないよ。\n次は蒸留（じょうりゅう）を試そう！"),
+                Lines("ろ過した水をフラスコに移して加熱台へ。\n電源ボタンを押そう。"),
                 Lines("蒸留し直そう。フラスコに水を入れ直して\nもう一度ボタンを押してみよう。"),
                 25f,
                 30f);
             distill.markerTargetId = "DistillationUnit";
-            distill.highlightTargetIds = new[] { "HeaterPlate", "PowerButton" };
+            distill.highlightTargetIds = new[] { "PowerButton" };
             steps.Add(distill);
 
             var completed = MakeStep(k_StepM1_07,
                 GuideCompletionSource.MissionCompleted,
                 null,
-                Lines("やったね、安全な飲み水が完成だ！\nコンソールへ戻って次の実験を選ぼう。"),
+                Lines("蒸留できたね。実際の実験では飲まないでね。\nコンソールに戻って次の実験を選ぼう。"),
                 null,
                 null,
                 0f,
@@ -322,9 +322,17 @@ namespace PlanetSurvival.EditorTools
                 if (step == null || string.IsNullOrEmpty(step.stepId)) continue;
 
                 string stepKey = "guide_" + step.stepId.ToLowerInvariant();
-                if (TryAssignLine(step.mainLines, stepKey + ".wav")) assigned++;
-                if (TryAssignLine(step.hintLines1, stepKey + "_hint1.wav")) assigned++;
-                if (TryAssignLine(step.hintLines2, stepKey + "_hint2.wav")) assigned++;
+                // 旧音声は逆順。新録版（例: guide_m1_03_v2_hint1.wav）がなければ字幕だけを使う。
+                if (step.stepId == k_StepM1_03 || step.stepId == k_StepM1_04)
+                    stepKey += "_v2";
+                // 字幕を変更した台詞だけを新録待ちにし、内容の合う既存音声は残す。
+                string mainKey = step.stepId == k_StepM1_01 || step.stepId == k_StepM1_06 ||
+                    step.stepId == k_StepM1_07 ? stepKey + "_v2" : stepKey;
+                string hint1Key = step.stepId == k_StepM1_02 || step.stepId == k_StepM1_06 ? stepKey + "_v2" : stepKey;
+                string hint2Key = step.stepId == k_StepM1_05 ? stepKey + "_v2" : stepKey;
+                if (TryAssignLine(step.mainLines, mainKey + ".wav")) assigned++;
+                if (TryAssignLine(step.hintLines1, hint1Key + "_hint1.wav")) assigned++;
+                if (TryAssignLine(step.hintLines2, hint2Key + "_hint2.wav")) assigned++;
             }
 
             string allClearFile = "guide_" + k_StepAllClear.ToLowerInvariant() + ".wav";

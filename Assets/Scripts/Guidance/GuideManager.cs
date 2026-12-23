@@ -409,6 +409,14 @@ namespace PlanetSurvival.Guidance
             }
 
             int next = m_StepIndex + 1;
+            // 先に運んで装着した層を、資材がすべて集まった後でもう一度要求しない。
+            while (bridge != null && next < m_ActiveSequence.steps.Count)
+            {
+                var candidate = m_ActiveSequence.steps[next];
+                if (candidate == null || candidate.completionSource != GuideCompletionSource.LayerSocketInserted ||
+                    !bridge.IsLayerInstalled(candidate.completionLayer)) break;
+                next++;
+            }
             if (next < m_ActiveSequence.steps.Count)
             {
                 var nextStep = GuideStepData_At(m_ActiveSequence, next);
@@ -525,9 +533,16 @@ namespace PlanetSurvival.Guidance
             PlayCompleteLines(step.mainLines, waterSequence != null ? waterSequence.speakerName : "AI ナビ");
         }
 
-        void BeginAllCleared()
+        void BeginAllCleared(int required)
         {
             SetState(GuideState.AllCleared, true);
+
+            // 既存の録音では「3つ」と読む。実装数が異なる場合は字幕だけで案内する。
+            if (required != 3)
+            {
+                PlayCompleteLines(new[] { new GuideLine { text = "すべてのミッションをクリアしたね！" } }, "AI ナビ");
+                return;
+            }
 
             var lines = waterSequence != null ? waterSequence.allClearedLines : null;
             if (lines == null || lines.Length == 0)
@@ -764,7 +779,7 @@ namespace PlanetSurvival.Guidance
             // 実装済みミッションをすべてクリアしたときだけ祝福する。
             int required = CountImplementedMissions();
             if (required > 0 && m_ClearedMissions.Count >= required)
-                BeginAllCleared();
+                BeginAllCleared(required);
             else
                 BeginMissionCompleted(missionId);
         }
@@ -1108,7 +1123,7 @@ namespace PlanetSurvival.Guidance
             }
         }
 
-        /// <summary>現在の台詞を先頭から再生し直す（R キー / Phase 3 の VR ボタン）。</summary>
+        /// <summary>現在の台詞を先頭から再生し直す（F8 キー / Phase 3 の VR ボタン）。</summary>
         public void ReplayCurrentGuide()
         {
             var step = CurrentStep;
@@ -1127,7 +1142,7 @@ namespace PlanetSurvival.Guidance
         }
 
         // ==================================================================
-        // デバッグ入力（Input System。R/F9/F10 は既存キーと衝突しない）
+        // デバッグ入力（Input System。F8/F9/F10 は既存キーと衝突しない）
         // ==================================================================
 
         void TickDebugKeys()
@@ -1143,7 +1158,7 @@ namespace PlanetSurvival.Guidance
 
             if (keyboard.f9Key.wasPressedThisFrame) SetGuideEnabled(!m_GuideEnabled);
             if (keyboard.f10Key.wasPressedThisFrame) ForceAdvanceStep();
-            if (keyboard.rKey.wasPressedThisFrame) ReplayCurrentGuide();
+            if (keyboard.f8Key.wasPressedThisFrame) ReplayCurrentGuide();
         }
 
         // 進捗に変化があったことを外部（Phase 2 のマーカー等）から通知するための公開口

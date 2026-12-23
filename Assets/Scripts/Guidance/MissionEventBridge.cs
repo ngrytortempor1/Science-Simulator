@@ -73,6 +73,18 @@ namespace PlanetSurvival.Guidance
         /// <summary>ろ過ソケットへの装着 (layerType, completedLayerCount)。</summary>
         public event Action<FilterLayerType, int> OnLayerInserted;
 
+        /// <summary>装着履歴ではなく、現在のソケットを確認する。</summary>
+        internal bool IsLayerInstalled(FilterLayerType layer)
+        {
+            switch (layer)
+            {
+                case FilterLayerType.Cloth: return clothSocket != null && clothSocket.hasSelection;
+                case FilterLayerType.Gravel: return gravelSocket != null && gravelSocket.hasSelection;
+                case FilterLayerType.Sand: return sandSocket != null && sandSocket.hasSelection;
+                default: return false;
+            }
+        }
+
         /// <summary>
         /// サブ進捗 (key, remaining, total)。key は "gather" または "rows"。
         /// </summary>

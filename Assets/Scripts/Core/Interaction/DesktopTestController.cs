@@ -32,7 +32,7 @@ namespace PlanetSurvival.Core.Interaction
         const string k_HelpText =
             "WASD 移動 / Shift ダッシュ / マウス 視点 / 左クリック つかむ・離す・押す / Esc カーソル / Enter 決定\n" +
             "1 拠点 / 2 水 / 3 資材 / 4 重力 / F 取り付け / M 振り子の重り / N ボールを持つ・投げる\n" +
-            "G・H・J 布・砂・小石 / B 泥水 / K フラスコ / L ろ過ビーカー / R 注ぐ / P 受け口 / T 蒸留";
+            "G・J・H 布・小石・砂 / B 泥水 / K フラスコ / L ろ過ビーカー / R 注ぐ / P 受け口 / T 蒸留";
 
         // ---- 注水検証支援（R / P / 診断ログ）の定数 ----
         // 保持物の実効傾きの目標角。110° > 注水閾値 55°（PourableContainer は

@@ -1,0 +1,36 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 37dcf89b99e0d0343bb68137ec4c2194, type: 3}
+  m_Name: Impossible_s1_7
+  m_EditorClassIdentifier: Assembly-CSharp::PlanetSurvival.Core.Data.MissionData
+  missionId: impossible_s1-7
+  displayOrder: 10
+  isImplemented: 1
+  title: "月基地の夜をつなぐ"
+  summary: "太陽が沈む前に電気をためる。20単位必要な模擬停電に備えよう。"
+  objective: "太陽が沈む前に電気をためる。20単位必要な模擬停電に備えよう。"
+  accentColor: {r: .14, g: .32, b: .42, a: 1}
+  targetObjectIds: []
+  steps:
+  - stepId: impossible_prepare
+    associatedState: 2
+    shortGuideTitle: "条件を予想"
+    shortGuideBody: "半分を蓄えると、この夜の不足は？"
+    targetObjectId:
+  - stepId: impossible_record
+    associatedState: 3
+    shortGuideTitle: "2条件を観測"
+    shortGuideBody: "2条件の結果を記録して比べよう。"
+    targetObjectId:
+  predictionText: "半分を蓄えると、この夜の不足は？"
+  resultText: "2条件の記録が完了しました。"
+  principleText: "昼に40単位の余剰を使い、蓄電と放電を合わせて90%利用できるモデル。半分充電なら18を取り出せて、不足は2。実用の月基地の需要・効率・昼夜の長さを示す数字ではない。"

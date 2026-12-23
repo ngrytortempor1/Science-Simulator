@@ -1,0 +1,36 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 37dcf89b99e0d0343bb68137ec4c2194, type: 3}
+  m_Name: Impossible_s2_2
+  m_EditorClassIdentifier: Assembly-CSharp::PlanetSurvival.Core.Data.MissionData
+  missionId: impossible_s2-2
+  displayOrder: 12
+  isImplemented: 1
+  title: "地球を切って時間旅行"
+  summary: "地面を輪切りにしよう。深さ12 mの火山灰を目印に、昔の地層を探せ！"
+  objective: "地面を輪切りにしよう。深さ12 mの火山灰を目印に、昔の地層を探せ！"
+  accentColor: {r: .14, g: .32, b: .42, a: 1}
+  targetObjectIds: []
+  steps:
+  - stepId: impossible_prepare
+    associatedState: 2
+    shortGuideTitle: "条件を予想"
+    shortGuideBody: "6 mと18 m。火山灰が降る前にできたのは？"
+    targetObjectId:
+  - stepId: impossible_record
+    associatedState: 3
+    shortGuideTitle: "2条件を観測"
+    shortGuideBody: "2条件の結果を記録して比べよう。"
+    targetObjectId:
+  predictionText: "6 mと18 m。火山灰が降る前にできたのは？"
+  resultText: "2条件の記録が完了しました。"
+  principleText: "下の層から順に積もったよ。ここは1万年に1 mずつ積もり、上下が逆転しない設定。実際は深さだけで年代は決まらない。"

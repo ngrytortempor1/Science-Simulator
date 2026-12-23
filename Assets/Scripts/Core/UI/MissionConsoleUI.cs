@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using PlanetSurvival.Core.Data;
 using PlanetSurvival.Core.Mission;
+using PlanetSurvival.ImpossibleScience;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -39,6 +40,12 @@ namespace PlanetSurvival.Core.UI
         private readonly List<GameObject> listButtonObjects = new List<GameObject>();
         private readonly List<GameObject> checklistRowObjects = new List<GameObject>();
         private bool uiPrepared;
+        private bool reduceLabMotion;
+        private const int PageSize = 5;
+        private int missionPage;
+        private ImpossibleConsoleSession impossible;
+        private ImpossibleBoard board;
+        private readonly List<GameObject> experimentObjects = new List<GameObject>();
 
         private void Awake()
         {
@@ -83,7 +90,10 @@ namespace PlanetSurvival.Core.UI
             if (missionListContainer == null || missionRegistry == null) return;
 
             var missions = missionRegistry.GetAllMissions();
-            for (int i = 0; i < missions.Count; i++)
+            int pageCount = Mathf.Max(1, (missions.Count + PageSize - 1) / PageSize);
+            missionPage = Mathf.Clamp(missionPage, 0, pageCount - 1);
+            int first = missionPage * PageSize;
+            for (int i = first; i < Mathf.Min(first + PageSize, missions.Count); i++)
             {
                 var data = missions[i];
                 if (data == null) continue;
@@ -106,6 +116,14 @@ namespace PlanetSurvival.Core.UI
 
                 listButtonObjects.Add(button.gameObject);
             }
+
+            if (pageCount > 1)
+            {
+                string nav = "ミッション一覧 " + (missionPage + 1) + "/" + pageCount + "　次へ";
+                var next = CreateButton(missionListContainer, "MissionPageNext", nav);
+                next.onClick.AddListener(() => { missionPage = (missionPage + 1) % pageCount; BuildMissionList(); });
+                listButtonObjects.Add(next.gameObject);
+            }
         }
 
         /// <summary>
@@ -123,9 +141,17 @@ namespace PlanetSurvival.Core.UI
             var mission = missionManager.CurrentMission;
             var state = missionManager.CurrentState;
 
-            UpdateDetails(mission, state);
-            UpdateChecklist(mission, state);
-            UpdatePrimaryButton(mission, state);
+            if (impossible != null && mission != null && mission.missionId == impossible.Id)
+            {
+                RefreshExperiment(mission, state);
+            }
+            else
+            {
+                ClearExperiment();
+                UpdateDetails(mission, state);
+                UpdateChecklist(mission, state);
+                UpdatePrimaryButton(mission, state);
+            }
 
             if (stateLabel != null) stateLabel.text = GetStateLabel(state);
             if (footerText != null)
@@ -157,6 +183,7 @@ namespace PlanetSurvival.Core.UI
 
         private void HandleMissionSelected(MissionData data)
         {
+            impossible = data == null ? null : ImpossibleConsoleSession.Open(data.missionId);
             RefreshView();
         }
 
@@ -172,7 +199,133 @@ namespace PlanetSurvival.Core.UI
 
         private void HandleSessionReset()
         {
+            impossible = null;
             RefreshView();
+        }
+
+        private void ClearExperiment()
+        {
+            ClearSpawned(experimentObjects);
+            RestoreDetailsLayout();
+            if (board != null) board.gameObject.SetActive(false);
+        }
+
+        private void RefreshExperiment(MissionData data, MissionState state)
+        {
+            ClearSpawned(checklistRowObjects);
+            ClearSpawned(experimentObjects);
+            var run = impossible;
+            var lab = run.Session;
+            var model = lab.Mission;
+            if (board == null && detailsBodyText != null)
+            {
+                var panel = new GameObject("ImpossibleScienceBoard", typeof(RectTransform), typeof(CanvasRenderer), typeof(ImpossibleBoard));
+                board = panel.GetComponent<ImpossibleBoard>();
+                var rect = (RectTransform)panel.transform;
+                rect.SetParent(detailsBodyText.transform.parent, false);
+                rect.anchorMin = new Vector2(.36f, .49f);
+                rect.anchorMax = new Vector2(.98f, .74f);
+                rect.offsetMin = rect.offsetMax = Vector2.zero;
+                board.raycastTarget = false;
+                board.SetReducedMotion(reduceLabMotion);
+            }
+
+            bool handsOn = state == MissionState.Gathering || state == MissionState.Experimenting;
+            if (board != null)
+            {
+                board.gameObject.SetActive(handsOn);
+                if (handsOn) board.Show(model.Id, model.Read(lab.Setting), lab.Setting);
+            }
+            if (detailsBodyText != null)
+            {
+                // Default layout gives the right side 36% of console height. Split
+                // graphic, observations and two input rows without touching other missions.
+                var rect = detailsBodyText.rectTransform;
+                if (handsOn && !experimentLayout)
+                {
+                    originalBodyMin = rect.anchorMin; originalBodyMax = rect.anchorMax;
+                    rect.anchorMin = new Vector2(.36f, .30f); rect.anchorMax = new Vector2(.98f, .48f);
+                    experimentLayout = true;
+                }
+                else if (!handsOn) RestoreDetailsLayout();
+            }
+            string report = run.Report();
+            switch (state)
+            {
+                case MissionState.Briefing:
+                    SetDetails(data.title, model.Task + "\n\n" + model.Question);
+                    break;
+                case MissionState.Gathering:
+                    SetDetails("予想してみよう", model.Question + "\n選択： " + model.Predictions[run.PredictionCursor]);
+                    ExperimentButton(0, "予想を切り替え", () => { run.CyclePrediction(); RefreshView(); });
+                    ExperimentButton(1, reduceLabMotion ? "アニメ：オフ" : "アニメ：オン", () =>
+                    {
+                        reduceLabMotion = !reduceLabMotion;
+                        if (board != null) board.SetReducedMotion(reduceLabMotion);
+                        RefreshView();
+                    });
+                    break;
+                case MissionState.Experimenting:
+                    var reading = model.Read(lab.Setting);
+                    string next = lab.ControlLog.HasValue ? model.Options[model.Experiment] : model.Options[model.Control];
+                    SetDetails(data.title, model.Variable + "： " + model.Options[lab.Setting] + "\n"
+                        + run.ReadingText(reading) + "\n" + reading.Observation);
+                    ExperimentButton(0, "条件を切り替え", () => { run.CycleSetting(); RefreshView(); });
+                    ExperimentButton(1, "次に記録する条件： " + next, () => { run.SetNext(); RefreshView(); });
+                    break;
+                case MissionState.Result:
+                    SetDetails("観測結果", report);
+                    break;
+                case MissionState.Explanation:
+                    SetDetails(data.title + "｜原理", report + "\n\n" + model.Explanation);
+                    break;
+                case MissionState.Completed:
+                    SetDetails("発見を記録したよ", data.title + "\n" + report);
+                    break;
+                default:
+                    SetDetails(data.title, data.summary);
+                    break;
+            }
+            UpdatePrimaryButton(data, state);
+        }
+
+        private Vector2 originalBodyMin, originalBodyMax;
+        private bool experimentLayout;
+        private void RestoreDetailsLayout()
+        {
+            if (!experimentLayout || detailsBodyText == null) return;
+            detailsBodyText.rectTransform.anchorMin = originalBodyMin;
+            detailsBodyText.rectTransform.anchorMax = originalBodyMax;
+            experimentLayout = false;
+        }
+
+        private void ExperimentButton(int i, string text, UnityEngine.Events.UnityAction action)
+        {
+            if (detailsBodyText == null) return;
+            var root = detailsBodyText.transform.parent as RectTransform;
+            if (root == null) return;
+            float x = i == 0 ? .36f : .67f;
+            var b = CreateButton(root, "ImpossibleOption_" + i, text, new Vector2(x, .21f),
+                new Vector2(x + .30f, .29f));
+            b.onClick.AddListener(action);
+            experimentObjects.Add(b.gameObject);
+        }
+
+        private void ConfirmImpossiblePrediction()
+        {
+            if (impossible != null && missionManager != null && missionManager.CurrentState == MissionState.Gathering)
+            {
+                impossible.CommitPrediction();
+                missionManager.AdvanceStep("impossible_prepare");
+            }
+        }
+
+        private void RecordImpossibleReading()
+        {
+            if (impossible == null || missionManager == null || missionManager.CurrentState != MissionState.Experimenting) return;
+            if (!impossible.Record()) return;
+            if (impossible.Session.Completed) missionManager.AdvanceStep("impossible_record");
+            else { impossible.SetNext(); RefreshView(); }
         }
 
         private void UpdateDetails(MissionData mission, MissionState state)
@@ -279,6 +432,19 @@ namespace PlanetSurvival.Core.UI
             {
                 label = "ミッション開始";
                 action = HandlePrimaryStart;
+            }
+            else if (impossible != null && state == MissionState.Gathering)
+            {
+                label = "この予想で調べる";
+                action = ConfirmImpossiblePrediction;
+            }
+            else if (impossible != null && state == MissionState.Experimenting)
+            {
+                if (impossible.Session.Ready)
+                {
+                    label = "この条件を記録";
+                    action = RecordImpossibleReading;
+                }
             }
             else if (state == MissionState.Result)
             {
@@ -511,6 +677,7 @@ namespace PlanetSurvival.Core.UI
             rect.offsetMax = Vector2.zero;
 
             var text = textObject.AddComponent<TextMeshProUGUI>();
+            if (TMP_Settings.defaultFontAsset != null) text.font = TMP_Settings.defaultFontAsset;
             text.fontSize = fontSize;
             text.alignment = alignment;
             text.color = Color.white;
@@ -565,7 +732,7 @@ namespace PlanetSurvival.Core.UI
         {
             for (int i = 0; i < objects.Count; i++)
             {
-                if (objects[i] != null) Destroy(objects[i]);
+                if (objects[i] != null) { objects[i].SetActive(false); Destroy(objects[i]); }
             }
 
             objects.Clear();
