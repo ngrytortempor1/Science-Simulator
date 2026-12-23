@@ -1,6 +1,6 @@
 # 未知の惑星で生き抜け！ ― VRサバイバルで学ぶ理科実験 (`Science-Simulator`)
 
-奥州宇宙遊学館向けグループ発表の提案デモとして制作した、Meta Quest 3S（スタンドアロン）および Windows PC VR 向け Unity 6 VR 理科体験プロジェクト（**v0.1.1**）です。
+奥州宇宙遊学館向けグループ発表の提案デモとして制作した、Meta Quest 3S（スタンドアロン）および Windows PC VR 向け Unity 6 VR 理科体験プロジェクト（**v0.1.2**）です。
 
 ## プロジェクト概要
 
@@ -15,7 +15,7 @@
    - 流体物理エンジンに依存しない数値モデル・液面表現・パーティクル等による表現を採用しています。
 2. **ミッション 2：重力体感実験**
    - 地球・火星・月の重力を切り替えながら、落下・振り子・投てきの挙動の違いを体感できる実験ミッションです。
-   - **開発版の重力ラボ**：実験台で、測った時間と理論値を天体ごとに比べられます。[試し方・計測条件・テスト](tools/gravity/README.md)（配布済みの v0.1.1 には含まれません）。
+   - **重力ラボ**：実験台で、測った時間と理論値を天体ごとに比べられます（[試し方・計測条件・テスト](tools/gravity/README.md)）。
 3. **ミッション 3：混ぜるなキケン実験**
    - 5 種類の薬品による 3 組の反応を、ドラフトチャンバー内で安全に観察できる実験ミッションです。
 
@@ -39,15 +39,15 @@
 | 使用パッケージ（Unity 公式のみ） | `com.unity.xr.management`, `com.unity.xr.openxr`, `com.unity.xr.interaction.toolkit`, `com.unity.inputsystem`, `com.unity.ugui`, `com.unity.render-pipelines.universal` |
 | 有効化済みコントローラプロファイル（Windows PC VR） | Oculus Touch / Valve Index / Microsoft Motion / HP Reverb G2 / KHR Simple（5 種） |
 
-## ビルド済み成果物（v0.1.1）
+## ビルド済み成果物（v0.1.2）
 
-ビルド済み成果物はリポジトリ内の `Releases/` に配置しています（リリース日：2026-12-09）。
+ビルド済み成果物はリポジトリ内の `Releases/` に配置しています（リリース日：2026-12-23）。
 
 | プラットフォーム | ファイル名・配置場所 | ファイルサイズ | SHA-256 | 備考 |
 | --- | --- | --- | --- | --- |
-| Android（Meta Quest 3S スタンドアロン） | `Releases/ScienceSimulator-v0.1.1.apk` | 52,781,861 bytes（50.34 MB） | `5287D691DEE80EE1EA1BD89D3AF512E5ADA233B97F16E52CCCEE0CB3B2867122` | アプリ ID：`jp.oshuspace.planetsurvivalvr` |
-| Windows（PC VR / OpenXR） | `Releases/ScienceSimulator-v0.1.1-Windows.zip` | 46,687,803 bytes（約 44.52 MB） | `B1B235541EA75FB054A7EF81BFF80C2CDB7FAAD1143D02754A5832E60332FD5B` | `ScienceSimulator.exe`、`ScienceSimulator_Data` 等一式を収録 |
-| Windows（デスクトップ確認用 / 非 XR） | `Releases/ScienceSimulator-v0.1.1-WindowsDesktop.zip` | 47,024,412 bytes（約 44.85 MB） | `74D0F032A09F9D4ED5F463119B77E082E0767DDE9C7AE59A1D21417F5FF76DA7` | `ScienceSimulatorDesktop.exe`、`ScienceSimulatorDesktop_Data` 等一式を収録。VR ヘッドセット無しでの確認用（DesktopTestController / XRI リグ構成） |
+| Android（Meta Quest 3S スタンドアロン） | `Releases/ScienceSimulator-v0.1.2.apk` | 52,805,541 bytes（50.36 MB） | `AC25849EE8A6BF20D7729D3CDE5669E928291DB064226A90D148E1F761F9CDAB` | アプリ ID：`jp.oshuspace.planetsurvivalvr`（versionCode: 3） |
+| Windows（PC VR / OpenXR） | `Releases/ScienceSimulator-v0.1.2-Windows.zip` | 46,697,340 bytes（約 44.53 MB） | `A898A2C26F0403C4E712E34DF6DAD86ABA93AAB795B951BE46420459DEC0EB53` | `ScienceSimulator.exe`、`ScienceSimulator_Data` 等一式を収録 |
+| Windows（デスクトップ確認用 / 非 XR） | `Releases/ScienceSimulator-v0.1.2-WindowsDesktop.zip` | 47,033,672 bytes（約 44.85 MB） | `71DB54934AC1D2EDD9AC9B1E47FC2812E14F6058E21CC16AE296F3C1D22AAF8D` | `ScienceSimulatorDesktop.exe`、`ScienceSimulatorDesktop_Data` 等一式を収録。VR ヘッドセット無しでの確認用（DesktopTestController / XRI リグ構成） |
 
 > **デスクトップ確認用 Windows 版の位置づけ**：VR ヘッドセット無しで Windows PC の画面上で起動・操作確認をするための確認用ビルドです。XR（OpenXR）は起動せず、マウス／キーボードで操作します。正式な体験用は Meta Quest 3S スタンドアロン版および Windows PC VR 版であり、本ビルドはあくまで確認用です。
 
@@ -61,14 +61,14 @@
 
 ### Windows 版（PC VR）の実行方法
 
-1. `Releases/ScienceSimulator-v0.1.1-Windows.zip` を任意のフォルダに展開します。
+1. `Releases/ScienceSimulator-v0.1.2-Windows.zip` を任意のフォルダに展開します。
 2. PC 側に Meta Quest Link アプリをインストールし、OpenXR ランタイムとして有効化します。
 3. Quest を Quest Link または Air Link で PC に接続します。
 4. 接続された状態で、展開したフォルダ内の `ScienceSimulator.exe` を起動します。
 
 ### Windows 版（デスクトップ確認用）の実行方法
 
-1. `Releases/ScienceSimulator-v0.1.1-WindowsDesktop.zip` を任意のフォルダに展開します。
+1. `Releases/ScienceSimulator-v0.1.2-WindowsDesktop.zip` を任意のフォルダに展開します。
 2. 展開したフォルダ内の `ScienceSimulatorDesktop.exe` を起動します（VR ヘッドセットや Quest Link / Air Link の接続は不要です）。
 3. 起動後はマウス／キーボードで操作します。
 
@@ -79,13 +79,14 @@
 - WASD／矢印キーで移動（Shift で速く移動）
 - 中央の照準を合わせて左クリックでボタンを押す・物をつかむ・離す
 - Esc でカーソル解放
-- 数字キー 1／2／3 でコンソール前／作業台前／資材エリアへ移動
+- 数字キー 1／2／3／4 でコンソール前／水作業台前／資材エリア／重力実験台前へ移動
+- M で振り子の重りをつかむ、F で近くの受け口に取り付け、N で投てきボールを持つ・視線方向へ投げる
 
 ## チュートリアル
 
 ミッション開始後は、字幕ガイドと誘導マーカー・ハイライトが手順を案内します。音声ナビは今後追加予定です。
 
-リリース内容の詳細は [`docs/RELEASE_NOTES_v0.1.1.md`](./docs/RELEASE_NOTES_v0.1.1.md)（旧版は [`docs/RELEASE_NOTES_v0.1.0.md`](./docs/RELEASE_NOTES_v0.1.0.md)）、その他ドキュメントの一覧は [`docs/INDEX.md`](./docs/INDEX.md) を参照してください。
+リリース内容の詳細は [`docs/RELEASE_NOTES_v0.1.2.md`](./docs/RELEASE_NOTES_v0.1.2.md)（旧版は [`docs/RELEASE_NOTES_v0.1.1.md`](./docs/RELEASE_NOTES_v0.1.1.md) / [`docs/RELEASE_NOTES_v0.1.0.md`](./docs/RELEASE_NOTES_v0.1.0.md)）、その他ドキュメントの一覧は [`docs/INDEX.md`](./docs/INDEX.md) を参照してください。
 
 ## フォルダ構成
 
