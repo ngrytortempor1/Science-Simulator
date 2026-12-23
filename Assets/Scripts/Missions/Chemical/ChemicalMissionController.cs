@@ -162,7 +162,8 @@ namespace PlanetSurvival.Missions.Chemical
         void PumpGatheringProgress()
         {
             if (m_GatherStepCompleted) return;
-            if (missionManager == null || missionManager.CurrentState != MissionState.Gathering) return;
+            if (missionManager == null || missionManager.CurrentMission?.missionId != MissionId ||
+                missionManager.CurrentState != MissionState.Gathering) return;
 
             if (traySockets == null || traySockets.Length == 0)
             {
@@ -196,7 +197,8 @@ namespace PlanetSurvival.Missions.Chemical
 
             RefreshPromptForState();
 
-            if (missionManager == null || missionManager.CurrentState != MissionState.Experimenting) return;
+            if (missionManager == null || missionManager.CurrentMission?.missionId != MissionId ||
+                missionManager.CurrentState != MissionState.Experimenting) return;
 
             // 未定義ペアは「目立った危険反応なし（記録対象外）」として扱う（設計 2-2 の注記）。
             if (reaction.reactionId == ChemicalReactionId.None)

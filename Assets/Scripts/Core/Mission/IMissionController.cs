@@ -2,6 +2,13 @@ using PlanetSurvival.Core.Data;
 
 namespace PlanetSurvival.Core.Mission
 {
+    /// <summary>選択中の実験だけがコンソールに返す、その回の観測結果。</summary>
+    public interface IMissionObservations
+    {
+        string GetResultText();
+        string GetExplanationText();
+    }
+
     /// <summary>
     /// ミッション固有ロジックの契約。MissionManager は missionId で照合して呼び出す。
     /// </summary>

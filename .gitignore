@@ -6,6 +6,8 @@
 [Ll]ogs/
 [Uu]ser[Ss]ettings/
 *.csproj
+!tools/gravity/GravityChecks.csproj
+tools/gravity/bin/
 *.sln
 *.user
 *.pidb

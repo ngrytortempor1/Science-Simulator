@@ -1,6 +1,5 @@
 using System;
 using System.Collections;
-using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.XR.Interaction.Toolkit;
 using UnityEngine.XR.Interaction.Toolkit.Interactables;
@@ -8,22 +7,12 @@ using UnityEngine.XR.Interaction.Toolkit.Interactors;
 
 namespace PlanetSurvival.Missions.Gravity
 {
-    /// <summary>
-    /// 落下実験ステーション。鉄球の落下ソケット監視・落下ボタン受付・着地センサーによる
-    /// 落下時間計測・自動復帰を担う。設計 1-3（落下距離 2.0m、計測完了 1.5 秒後にソケットへ復帰）。
-    /// </summary>
-    /// <remarks>
-    /// 本コンポーネントは着地判定用の <see cref="Collider"/>（IsTrigger）と同じ GameObject、
-    /// またはそのトリガーに含まれる GameObject に付与する（<see cref="OnTriggerEnter"/> で着地を受ける）。
-    /// </remarks>
+    /// <summary>静止した鉄球の底がセンサー上端を横切るまでを固定物理時計で測る。</summary>
     public class DropExperimentStation : MonoBehaviour
     {
-        /// <summary>設計 1-3: 落下距離 h (m)。落下時間の理論値表示の前提値。</summary>
-        public const float FallHeightMeters = 2.0f;
-
-        /// <summary>設計 1-3: 計測完了後、鉄球を上部ソケットへ戻すまでの待ち時間 (秒)。</summary>
+        // 公称の放球点。球の半径とセンサー上端を除いた実測区間とは区別する。
+        public const float FallHeightMeters = 2f;
         public const float AutoResetDelaySeconds = 1.5f;
-
         const float k_FallTimeoutSeconds = 8f;
 
         [SerializeField] GravityFieldManager gravityFieldManager = null;
@@ -31,281 +20,199 @@ namespace PlanetSurvival.Missions.Gravity
         [SerializeField] Rigidbody dropBall = null;
         [SerializeField] Transform ballRestPoint = null;
 
-        readonly List<IXRSelectInteractable> m_SelectCopy = new List<IXRSelectInteractable>();
-
         XRGrabInteractable m_BallGrabInteractable;
-        WaitForSeconds m_ResetWait;
+        SphereCollider m_Ball;
+        BoxCollider m_Gate;
+        GravitySocket m_Filter;
+        GravityType m_DropGravityType;
+        double m_StartTime;
+        double m_PreviousTime;
+        float m_PreviousHeight;
+        float m_GateHeight;
+        float m_BallRadius;
+        bool m_ThrowOnDetach;
         Coroutine m_ResetRoutine;
 
-        GravityType m_DropGravityType;
-        float m_DropStartTime;
-        bool m_Falling;
+        public bool HasBallSocketed => dropSocket != null && m_BallGrabInteractable != null
+            && dropSocket.IsSelecting(m_BallGrabInteractable);
+        public bool IsMeasuring { get; private set; }
+        public bool IsReturning => m_ResetRoutine != null;
+        public float LastDistance { get; private set; }
+        public Vector3 GateTop => m_Gate != null
+            ? new Vector3(m_Gate.bounds.center.x, m_Gate.bounds.max.y, m_Gate.bounds.center.z) : transform.position;
+        public float MeasurementDistance => RestPoint != null && m_Gate != null && m_Ball != null
+            ? RestPoint.position.y - m_Gate.bounds.max.y - m_BallRadius : 0;
+        Transform RestPoint => ballRestPoint != null ? ballRestPoint : (dropSocket != null ? dropSocket.attachTransform : null);
 
-        /// <summary>鉄球が落下ソケットに装着済みか。</summary>
-        public bool HasBallSocketed
-        {
-            get { return dropSocket != null && dropSocket.hasSelection; }
-        }
-
-        /// <summary>落下時間の計測完了時 (gravity, 落下秒)。</summary>
         public event Action<GravityType, float> OnDropMeasured;
+        public event Action<string> OnInterrupted;
 
         void Awake()
         {
-            m_ResetWait = new WaitForSeconds(AutoResetDelaySeconds);
-
-            if (dropBall != null)
-            {
-                m_BallGrabInteractable = dropBall.GetComponentInChildren<XRGrabInteractable>(true);
-            }
+            m_Gate = GetComponent<BoxCollider>();
+            if (gravityFieldManager == null) gravityFieldManager = FindFirstObjectByType<GravityFieldManager>();
+            if (dropBall == null) return;
+            m_Ball = dropBall.GetComponent<SphereCollider>();
+            // 吸着フィードバックで表示が伸縮する前の物理半径で校正。
+            if (m_Ball != null) m_BallRadius = m_Ball.bounds.extents.y;
+            m_BallGrabInteractable = dropBall.GetComponentInChildren<XRGrabInteractable>(true);
         }
 
-        void Update()
+        void OnEnable()
         {
-            if (m_Falling && Time.time - m_DropStartTime > k_FallTimeoutSeconds)
-            {
-                // 着地センサーを通過しなかった場合の取りこぼし防止。
-                Debug.LogWarning("[DropExperimentStation] 着地を検出できないため鉄球を復帰します。", this);
-                ResetStation();
-            }
+            m_Filter = new GravitySocket(dropSocket, m_BallGrabInteractable, () => !IsMeasuring);
+            if (gravityFieldManager != null) gravityFieldManager.OnGravityChanged += CancelIfChanged;
+            if (m_BallGrabInteractable != null) m_BallGrabInteractable.selectEntered.AddListener(HandleGrab);
         }
 
-        /// <summary>
-        /// 落下ボタン（<c>PressableVRButton.OnPressed</c>）から接続する。ソケット装着中の鉄球を
-        /// 切り離して落下開始し、着地センサーまでの経過時間を計測する。
-        /// </summary>
+        void OnDisable()
+        {
+            m_Filter?.Dispose();
+            if (gravityFieldManager != null) gravityFieldManager.OnGravityChanged -= CancelIfChanged;
+            if (m_BallGrabInteractable != null) m_BallGrabInteractable.selectEntered.RemoveListener(HandleGrab);
+            StopMeasurement();
+            StopResetRoutine();
+        }
+
         public void TriggerDrop()
         {
-            if (m_Falling)
+            if (!isActiveAndEnabled || IsMeasuring || IsReturning) return;
+            var manager = dropSocket != null ? dropSocket.interactionManager : null;
+            if (!HasBallSocketed || manager == null || gravityFieldManager == null || MeasurementDistance <= 0)
             {
+                OnInterrupted?.Invoke("鉄球を離して「球を戻す」を押そう");
                 return;
             }
 
-            if (dropBall == null || !HasBallSocketed)
+            m_DropGravityType = gravityFieldManager.CurrentGravityType;
+            LastDistance = MeasurementDistance;
+            m_GateHeight = m_Gate.bounds.max.y + m_BallRadius;
+            m_ThrowOnDetach = m_BallGrabInteractable.throwOnDetach;
+            // XRI は SelectExit 後、LateUpdate でも離した速度を書き込む。初速 0 を保つ。
+            m_BallGrabInteractable.throwOnDetach = false;
+            IsMeasuring = true;
+            manager.SelectExit((IXRSelectInteractor)dropSocket, m_BallGrabInteractable);
+            if (m_BallGrabInteractable.isSelected || dropBall.isKinematic)
             {
-                Debug.LogWarning("[DropExperimentStation] 鉄球が落下ソケットに装着されていません。", this);
+                StopMeasurement();
+                OnInterrupted?.Invoke("鉄球を離してやり直そう");
                 return;
             }
 
-            // 計測条件を確定してから切り離す（切り離し後の 1 フレーム分のズレを避ける）。
-            m_DropGravityType = ResolveGravityType();
-            m_DropStartTime = Time.time;
-            m_Falling = true;
-
-            ReleaseSocketSelection();
+            PlaceAtRest();
+            m_StartTime = m_PreviousTime = Time.fixedTimeAsDouble;
+            m_PreviousHeight = LastDistance;
         }
 
-        /// <summary>
-        /// 鉄球を落下ソケットの初期位置へ復帰させる（リセットボタン・自動復帰・全体リセット用）。
-        /// </summary>
-        public void ResetStation()
+        void FixedUpdate()
         {
-            StopResetRoutine();
-            m_Falling = false;
-
-            if (dropBall == null)
+            if (!IsMeasuring) return;
+            // ここでは直前の物理演算結果を読む。Trigger 通知が 1 フレーム遅れても
+            // 通過を取りこぼさないよう、同じセンサーの水平範囲内でのみ補間する。
+            Sample(Time.fixedTimeAsDouble - Time.fixedDeltaTime);
+            if (IsMeasuring && Time.fixedTimeAsDouble - m_StartTime > k_FallTimeoutSeconds)
             {
-                return;
+                ResetStation();
+                OnInterrupted?.Invoke("落下を検出できません。もう一度");
             }
-
-            var restPoint = ResolveRestPoint();
-            if (restPoint == null)
-            {
-                return;
-            }
-
-            ReleaseBallSelection();
-
-            dropBall.linearVelocity = Vector3.zero;
-            dropBall.angularVelocity = Vector3.zero;
-            dropBall.position = restPoint.position;
-            dropBall.rotation = restPoint.rotation;
-            dropBall.WakeUp();
         }
 
         void OnTriggerEnter(Collider other)
         {
-            if (!m_Falling || other == null)
-            {
-                return;
-            }
-
-            if (!IsDropBall(other))
-            {
-                return;
-            }
-
-            m_Falling = false;
-            float duration = Time.time - m_DropStartTime;
-
-            if (OnDropMeasured != null)
-            {
-                OnDropMeasured(m_DropGravityType, duration);
-            }
-
-            StartResetRoutine();
+            if (IsMeasuring && other == m_Ball) Sample(Time.fixedTimeAsDouble);
         }
 
-        bool IsDropBall(Collider other)
+        void Sample(double time)
         {
-            if (dropBall == null)
+            if (time <= m_PreviousTime) return;
+            var position = dropBall.position;
+            float height = position.y - m_GateHeight;
+            var start = RestPoint.position;
+            if (Mathf.Abs(position.x - start.x) > 0.02f || Mathf.Abs(position.z - start.z) > 0.02f ||
+                height > m_PreviousHeight + 0.001f)
             {
-                return false;
-            }
-
-            var body = other.attachedRigidbody;
-            if (body != null)
-            {
-                return body == dropBall;
-            }
-
-            return other.transform == dropBall.transform || other.transform.IsChildOf(dropBall.transform);
-        }
-
-        GravityType ResolveGravityType()
-        {
-            if (gravityFieldManager == null)
-            {
-                gravityFieldManager = FindFirstObjectByType<GravityFieldManager>();
-            }
-
-            return gravityFieldManager != null ? gravityFieldManager.CurrentGravityType : GravityType.Earth;
-        }
-
-        Transform ResolveRestPoint()
-        {
-            if (ballRestPoint != null)
-            {
-                return ballRestPoint;
-            }
-
-            if (dropSocket != null && dropSocket.attachTransform != null)
-            {
-                return dropSocket.attachTransform;
-            }
-
-            return null;
-        }
-
-        /// <summary>
-        /// ソケットの選択を解除する（XRI 3.x に <c>XRInteractionManager.CancelSelection</c> は存在しないため、
-        /// <c>ResettableObject</c> と同じく対象インタラクターへ <c>SelectExit</c> を発行する）。
-        /// </summary>
-        void ReleaseSocketSelection()
-        {
-            if (dropSocket == null)
-            {
+                ResetStation();
+                OnInterrupted?.Invoke("鉄球の進路が変わりました。もう一度");
                 return;
             }
-
-            var interactionManager = dropSocket.interactionManager;
-            if (interactionManager == null)
+            if (m_PreviousHeight > 0 && height <= 0)
             {
-                interactionManager = FindFirstObjectByType<XRInteractionManager>();
-            }
-
-            if (interactionManager == null)
-            {
-                return;
-            }
-
-            var selected = dropSocket.interactablesSelected;
-            if (selected == null || selected.Count == 0)
-            {
-                return;
-            }
-
-            m_SelectCopy.Clear();
-            m_SelectCopy.AddRange(selected);
-
-            for (int i = 0; i < m_SelectCopy.Count; i++)
-            {
-                var interactable = m_SelectCopy[i];
-                if (interactable == null)
+                var gate = m_Gate.bounds;
+                if (!gate.Contains(new Vector3(position.x, gate.center.y, position.z)))
                 {
-                    continue;
+                    ResetStation();
+                    OnInterrupted?.Invoke("受け台から外れたので計り直そう");
+                    return;
                 }
 
-                if (!dropSocket.interactablesSelected.Contains(interactable))
-                {
-                    continue;
-                }
-
-                interactionManager.SelectExit(dropSocket, interactable);
+                double crossing = GravityInstruments.CrossTime(m_PreviousTime, m_PreviousHeight, time, height);
+                StopMeasurement();
+                m_ResetRoutine = StartCoroutine(ResetAfterDelay());
+                OnDropMeasured?.Invoke(m_DropGravityType, (float)(crossing - m_StartTime));
+                return;
             }
-
-            m_SelectCopy.Clear();
+            m_PreviousTime = time;
+            m_PreviousHeight = height;
         }
 
-        /// <summary>
-        /// プレイヤーの手で保持されている場合に選択を解除する（復帰時に手元へ引っ張られるのを防ぐ）。
-        /// </summary>
-        void ReleaseBallSelection()
+        void HandleGrab(SelectEnterEventArgs args)
         {
-            if (m_BallGrabInteractable == null || !m_BallGrabInteractable.isSelected)
-            {
-                return;
-            }
-
-            var interactionManager = m_BallGrabInteractable.interactionManager;
-            if (interactionManager == null)
-            {
-                interactionManager = FindFirstObjectByType<XRInteractionManager>();
-            }
-
-            if (interactionManager == null)
-            {
-                return;
-            }
-
-            var selectingInteractors = m_BallGrabInteractable.interactorsSelecting;
-            if (selectingInteractors == null || selectingInteractors.Count == 0)
-            {
-                return;
-            }
-
-            var interactorCopy = new List<IXRSelectInteractor>(selectingInteractors);
-
-            for (int i = 0; i < interactorCopy.Count; i++)
-            {
-                var interactor = interactorCopy[i];
-                if (interactor == null)
-                {
-                    continue;
-                }
-
-                if (!interactor.interactablesSelected.Contains(m_BallGrabInteractable))
-                {
-                    continue;
-                }
-
-                interactionManager.SelectExit(interactor, m_BallGrabInteractable);
-            }
+            if (!IsMeasuring && !IsReturning) return;
+            bool interrupted = IsMeasuring;
+            StopMeasurement();
+            StopResetRoutine(); // 手で拾った球を自動復帰で奪わない。
+            if (interrupted) OnInterrupted?.Invoke("鉄球をつかんだので計り直そう");
         }
 
-        void StartResetRoutine()
+        void CancelIfChanged(GravityType type, float acceleration)
+        {
+            if (!IsMeasuring || type == m_DropGravityType) return;
+            ResetStation();
+            OnInterrupted?.Invoke("重力が変わったので落下をやり直そう");
+        }
+
+        void StopMeasurement()
+        {
+            if (IsMeasuring && m_BallGrabInteractable != null)
+                m_BallGrabInteractable.throwOnDetach = m_ThrowOnDetach;
+            IsMeasuring = false;
+        }
+
+        // 他ミッションの全リセット直後は、XRI の再吸着待ち中に鉄球が落ちていることがある。
+        public void PrepareBall()
+        {
+            if (m_BallGrabInteractable != null && !m_BallGrabInteractable.isSelected) ResetStation();
+        }
+
+        public void ResetStation()
         {
             StopResetRoutine();
-            if (isActiveAndEnabled)
-            {
-                m_ResetRoutine = StartCoroutine(ResetAfterDelay());
-            }
+            StopMeasurement();
+            if (dropBall == null || RestPoint == null || HasBallSocketed) return;
+            GravitySocket.Release(m_BallGrabInteractable);
+            PlaceAtRest();
+            GravitySocket.Reseat(dropSocket, m_BallGrabInteractable);
+        }
+
+        void PlaceAtRest()
+        {
+            dropBall.linearVelocity = Vector3.zero;
+            dropBall.angularVelocity = Vector3.zero;
+            dropBall.position = RestPoint.position;
+            dropBall.rotation = RestPoint.rotation;
+            dropBall.WakeUp();
         }
 
         void StopResetRoutine()
         {
-            if (m_ResetRoutine == null)
-            {
-                return;
-            }
-
+            if (m_ResetRoutine == null) return;
             StopCoroutine(m_ResetRoutine);
             m_ResetRoutine = null;
         }
 
         IEnumerator ResetAfterDelay()
         {
-            yield return m_ResetWait;
+            yield return new WaitForSeconds(AutoResetDelaySeconds);
             m_ResetRoutine = null;
             ResetStation();
         }

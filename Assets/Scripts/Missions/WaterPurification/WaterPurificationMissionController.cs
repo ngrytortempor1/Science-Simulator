@@ -213,7 +213,8 @@ namespace PlanetSurvival.Missions.WaterPurification
             if (m_GatherStepCompleted || !m_BottleCollected)
                 return;
 
-            if (missionManager == null || missionManager.CurrentState != MissionState.Gathering)
+            if (missionManager == null || missionManager.CurrentMission?.missionId != MissionId ||
+                missionManager.CurrentState != MissionState.Gathering)
                 return;
 
             if (filterLayerItems == null || filterLayerItems.Length == 0)
@@ -253,7 +254,8 @@ namespace PlanetSurvival.Missions.WaterPurification
 
         void PumpStepProgress()
         {
-            if (missionManager == null || missionManager.CurrentState != MissionState.Experimenting)
+            if (missionManager == null || missionManager.CurrentMission?.missionId != MissionId ||
+                missionManager.CurrentState != MissionState.Experimenting)
                 return;
 
             if (!m_AssembleStepCompleted && filtrationUnit != null && filtrationUnit.IsFilterReady)

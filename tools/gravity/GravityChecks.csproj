@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>9</LangVersion>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Test the production code, without Unity, external packages or a duplicate model. -->
+    <Compile Include="../../Assets/Scripts/Missions/Gravity/GravityType.cs" />
+    <Compile Include="../../Assets/Scripts/Missions/Gravity/GravityInstruments.cs" />
+    <Compile Include="../../Assets/Scripts/Missions/Gravity/GravityNotebook.cs" />
+  </ItemGroup>
+</Project>

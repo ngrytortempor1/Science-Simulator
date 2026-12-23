@@ -128,7 +128,12 @@ namespace PlanetSurvival.Core.UI
             UpdatePrimaryButton(mission, state);
 
             if (stateLabel != null) stateLabel.text = GetStateLabel(state);
-            if (footerText != null) footerText.text = "右下の【最初からリセット】で全てもどります";
+            if (footerText != null)
+            {
+                // フォールバック配置ではフッターが主ボタンに重なる。
+                footerText.text = primaryButton != null && primaryButton.gameObject.activeSelf
+                    ? string.Empty : "右下の【最初からリセット】で全てもどります";
+            }
         }
 
         /// <summary>
@@ -196,15 +201,16 @@ namespace PlanetSurvival.Core.UI
             }
             else if (state == MissionState.Result)
             {
-                title = "飲み水完成！";
-                body = "にごり 1.00 → 0.25 → 0.00\n\n" + mission.resultText;
+                title = mission.title + " の結果";
+                body = missionManager.Observations?.GetResultText() ?? mission.resultText;
             }
             else if (state == MissionState.Explanation)
             {
                 title = "原理解説";
-                body = "① 予想\n" + mission.predictionText
+                body = missionManager.Observations?.GetExplanationText() ??
+                       ("① 予想\n" + mission.predictionText
                        + "\n\n② 結果\n" + mission.resultText
-                       + "\n\n③ 原理\n" + mission.principleText;
+                       + "\n\n③ 原理\n" + mission.principleText);
             }
             else if (state == MissionState.Completed)
             {
